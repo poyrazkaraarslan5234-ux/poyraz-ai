@@ -1,3 +1,6 @@
+import streamlit as st
+st.write("Test: Sayfa calisiyor")
+
 from telethon.sync import TelegramClient, events
 from telethon.sessions import StringSession
 import requests
