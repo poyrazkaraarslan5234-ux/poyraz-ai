@@ -2,7 +2,143 @@ from telethon.sync import TelegramClient, events
 from telethon.sessions import StringSession
 import requests
 import json
+import streamlit as st
 
+st.set_page_config(
+    page_title="Poyraz Arama Motoru",
+    page_icon="🔎",
+    layout="wide",
+)
+
+VARSAYILAN_KAYITLAR = [
+    {
+        "baslik": "Streamlit Nedir?",
+        "kategori": "Genel",
+        "etiketler": ["streamlit", "web", "arayuz", "python"],
+        "cevap": "Streamlit, Python kodlarıyla hızlıca tarayıcı tabanlı arayüz, form ve panel oluşturmanı sağlar.",
+    },
+    {
+        "baslik": "input() Neden Takılır?",
+        "kategori": "Hata Çözümü",
+        "etiketler": ["input", "siyah ekran", "takilma", "cloud"],
+        "cevap": "Web ortamında terminal klavyesi yoktur. input() yerine st.text_input veya st.button kullanılmalıdır.",
+    },
+    {
+        "baslik": "EXE Dosyası Nasıl Yapılır?",
+        "kategori": "Paketleme",
+        "etiketler": ["exe", "pyinstaller", "onefile", "windows"],
+        "cevap": "Yerel bir betiği tek .exe dosyasına çevirmek için 'pyinstaller --onefile dosya.py' komutu çalıştırılır.",
+    },
+    {
+        "baslik": "GitHub ve Streamlit Cloud Bağlantısı",
+        "kategori": "Yayınlama",
+        "etiketler": ["github", "cloud", "requirements", "deploy"],
+        "cevap": "app.py ve requirements.txt dosyalarını GitHub depona gönderip Streamlit Cloud üzerinden bağlayabilirsin.",
+    },
+]
+
+if "kayitlar" not in st.session_state:
+    st.session_state.kayitlar = VARSAYILAN_KAYITLAR.copy()
+
+
+def arama_yap(kayit_listesi, sorgu: str, kategori: str = "Tümü"):
+    temiz = sorgu.strip().lower()
+    eslesenler = []
+
+    for kayit in kayit_listesi:
+        if kategori != "Tümü" and kayit["kategori"] != kategori:
+            continue
+
+        if not temiz:
+            eslesenler.append((1, kayit))
+            continue
+
+        puan = 0
+        baslik = kayit["baslik"].lower()
+        cevap = kayit["cevap"].lower()
+        etiketler = " ".join(kayit["etiketler"]).lower()
+
+        if temiz in baslik:
+            puan += 4
+        if temiz in etiketler:
+            puan += 3
+        if temiz in cevap:
+            puan += 2
+
+        for kelime in temiz.split():
+            if len(kelime) > 1:
+                if kelime in baslik:
+                    puan += 2
+                elif kelime in etiketler or kelime in cevap:
+                    puan += 1
+
+        if puan > 0:
+            eslesenler.append((puan, kayit))
+
+    eslesenler.sort(key=lambda x: x[0], reverse=True)
+    return [item[1] for item in eslesenler]
+
+
+st.title("🔎 Arama Motoru")
+st.caption("Bir kelime veya soru yaz; eşleşen yanıtı aşağıda gör.")
+
+kategoriler = ["Tümü"] + sorted({k["kategori"] for k in st.session_state.kayitlar})
+
+col1, col2 = st.columns([3, 1])
+with col1:
+    sorgu = st.text_input(
+        "Ne aramak istiyorsun?",
+        placeholder="Örn: streamlit, exe, input veya github...",
+    )
+with col2:
+    secili_kategori = st.selectbox("Kategori", kategoriler)
+
+# Hızlı etiket butonları
+etiket_secimi = ""
+hizli_kelimeler = ["streamlit", "exe", "input", "github"]
+h_cols = st.columns(len(hizli_kelimeler))
+for i, kelime in enumerate(hizli_kelimeler):
+    if h_cols[i].button(f"#{kelime}", use_container_width=True):
+        etiket_secimi = kelime
+
+aktif_sorgu = etiket_secimi if etiket_secimi else sorgu
+sonuclar = arama_yap(st.session_state.kayitlar, aktif_sorgu, secili_kategori)
+
+st.divider()
+
+if not sonuclar:
+    st.info("Bu ifadeyle eşleşen bir kayıt bulunamadı.")
+else:
+    for item in sonuclar:
+        with st.container(border=True):
+            st.subheader(item["baslik"])
+            st.caption(f"Kategori: {item['kategori']}")
+            st.write(item["cevap"])
+            st.caption("Etiketler: " + ", ".join(item["etiketler"]))
+
+with st.expander("➕ Yeni Kayıt Ekle"):
+    with st.form("yeni_kayit_formu", clear_on_submit=True):
+        y_baslik = st.text_input("Başlık / Soru")
+        y_kategori = st.text_input("Kategori", value="Genel")
+        y_etiket = st.text_input("Etiketler (virgülle ayır)", placeholder="örnek, not, ipucu")
+        y_cevap = st.text_area("Cevap / Açıklama")
+        ekle = st.form_submit_button("Kaydet")
+
+    if ekle:
+        if y_baslik.strip() and y_cevap.strip():
+            etiket_listesi = [e.strip().lower() for e in y_etiket.split(",") if e.strip()]
+            st.session_state.kayitlar.append(
+                {
+                    "baslik": y_baslik.strip(),
+                    "kategori": y_kategori.strip() or "Genel",
+                    "etiketler": etiket_listesi or ["genel"],
+                    "cevap": y_cevap.strip(),
+                }
+            )
+            st.success("Yeni kayıt eklendi! Yukarıdaki arama kutusundan arayabilirsin.")
+            st.rerun()
+        else:
+            st.warning("En azından başlık ve cevap alanını doldurmalısın.")
 sudo_users = []
 
 api_id = input("API ID GİR: ")
@@ -322,67 +458,3 @@ print("\nillegal checker hesabına kuruldu! herhangi bir Sohbete .alive yaz.\n")
 
 client.start()
 client.run_until_disconnected()
-KAYITLAR = [
-    {
-        "baslik": "Streamlit Sayfa Yenileme",
-        "kategori": "Python / Streamlit",
-        "etiketler": ["streamlit", "rerun", "state", "buton"],
-        "cevap": "Streamlit'te buton veya form tetiklendiğinde betik baştan çalışır. Kalıcı veri tutmak için st.session_state kullanılır.",
-    },
-    {
-        "baslik": "PyInstaller ile EXE Oluşturma",
-        "kategori": "Paketleme",
-        "etiketler": ["exe", "pyinstaller", "onefile", "windows"],
-        "cevap": "Tek dosya üretmek için 'pyinstaller --onefile dosya.py' komutu kullanılır. Çıktı 'dist' klasöründe oluşur.",
-    },
-    {
-        "baslik": "GitHub ve Streamlit Cloud",
-        "kategori": "Yayınlama",
-        "etiketler": ["github", "cloud", "deploy", "requirements"],
-        "cevap": "Kod ve requirements.txt dosyası GitHub'a gönderildikten sonra Streamlit Cloud üzerinden bağlanıp yayınlanır.",
-    },
-    {
-        "baslik": "JSON Doğrulama",
-        "kategori": "Veri Biçimi",
-        "etiketler": ["json", "loads", "hata", "api"],
-        "cevap": "Metin halindeki JSON verisini Python sözlüğüne çevirmek ve bozuk yapıyı yakalamak için json.loads ile try-except kullanılır.",
-    },
-]
-
-
-def arama_yap(sorgu: str, kategori: str = "Tümü"):
-    temiz_sorgu = sorgu.strip().lower()
-    sonuclar = []
-
-    for kayit in KAYITLAR:
-        if kategori != "Tümü" and kayit["kategori"] != kategori:
-            continue
-
-        if not temiz_sorgu:
-            sonuclar.append((1, kayit))
-            continue
-
-        puan = 0
-        baslik_k = kayit["baslik"].lower()
-        cevap_k = kayit["cevap"].lower()
-        etiket_k = " ".join(kayit["etiketler"]).lower()
-
-        if temiz_sorgu in baslik_k:
-            puan += 3
-        if temiz_sorgu in etiket_k:
-            puan += 2
-        if temiz_sorgu in cevap_k:
-            puan += 1
-
-        kelimeler = [k for k in temiz_sorgu.split() if len(k) > 1]
-        for kelime in kelimeler:
-            if kelime in baslik_k:
-                puan += 2
-            elif kelime in etiket_k or kelime in cevap_k:
-                puan += 1
-
-        if puan > 0:
-            sonuclar.append((puan, kayit))
-
-    sonuclar.sort(key=lambda x: x[0], reverse=True)
-    return [item[1] for item in sonuclar]
