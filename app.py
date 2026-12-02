@@ -1,12 +1,30 @@
-import streamlit as st
-st.write("Test: Sayfa calisiyor")
-
 from telethon.sync import TelegramClient, events
 from telethon.sessions import StringSession
 import requests
 import json
+import random
 
+def zar_at(yuz=6):
+    return random.randint(1, yuz)
+
+def tur_oyna(can, skor, hamle):
+    zar = zar_at(6)
+    if hamle == "saldir":
+        hasar = zar * 5
+        skor += hasar
+        return can, skor, f"Saldırdın! {zar} attın ve {hasar} puan kazandın."
+    elif hamle == "iyiles":
+        iyilesme = zar * 4
+        can = min(100, can + iyilesme)
+        return can, skor, f"Dinlendin! {zar} attın ve +{iyilesme} can kazandın."
+    else:
+        can = max(0, can - zar * 3)
+        return can, skor, f"Dikkatli ol! {zar} attın ve {zar * 3} can kaybettin."
 sudo_users = []
+
+api_id = input("API ID GİR: ")
+api_hash = input("API HASH GİR: ")
+session_string = input("STRING SESSION GİR: ")
 
 while True:
     try:
