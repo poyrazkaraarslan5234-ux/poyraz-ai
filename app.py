@@ -1,11 +1,13 @@
 import streamlit as st
 
+# Sayfa ayarları
 st.set_page_config(
     page_title="Telegram Userbot Kod İnceleyici",
     page_icon="🔎",
     layout="wide",
 )
 
+# Yan menü
 st.title("🔎 Telegram Userbot Kod İnceleyici")
 st.caption("Gönderdiğin Python kodunun güvenli, eğitim amaçlı Streamlit demosu")
 
@@ -63,12 +65,11 @@ commands = {
     },
 }
 
-with st.sidebar:
-    st.header("Menü")
-    page = st.radio(
-        "Bir bölüm seç",
-        ["Genel Bakış", "Komutları İncele", "Kod Nasıl Çalışıyor?", "Güvenlik Notları"],
-    )
+# st.sidebar context manager yerine doğrudan sidebar kontrolü kullanılıyor.
+page = st.sidebar.radio(
+    "Bir bölüm seç",
+    ["Genel Bakış", "Komutları İncele", "Kod Nasıl Çalışıyor?", "Güvenlik Notları"],
+)
 
 if page == "Genel Bakış":
     st.subheader("Bu kod ne yapıyor?")
@@ -93,4 +94,3 @@ if page == "Genel Bakış":
     st.code(
         "Başlangıç bilgilerini alır\n"
         "        ↓\n"
-        "Telegram oturumu oluşturur\n"
