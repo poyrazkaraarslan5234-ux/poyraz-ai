@@ -5,10 +5,6 @@ import json
 
 sudo_users = []
 
-api_id = input("API ID GİR: ")
-api_hash = input("API HASH GİR: ")
-session_string = input("STRING SESSION GİR: ")
-
 while True:
     try:
         num_sudo_users = int(input("Botu Kaç Hesap Yönetecek: "))
