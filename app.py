@@ -1,377 +1,128 @@
-from telethon.sync import TelegramClient, events
-from telethon.sessions import StringSession
-import requests
-import json
-import streamlit as st
 
-st.set_page_config(page_title="Arama Motoru", page_icon="🔎", layout="centered")
-
-KAYITLAR = [
-    {
-        "baslik": "Streamlit Nedir?",
-        "cevap": "Python ile hızlıca web arayüzü oluşturmanı sağlayan kütüphanedir.",
-        "anahtar": ["streamlit", "web", "arayüz", "python"],
-    },
-    {
-        "baslik": "input() Neden Takılır?",
-        "cevap": "Web ortamında terminal girişi olmadığı için input() bekler ve sayfayı kilitleyip siyah ekranda bırakır.",
-        "anahtar": ["input", "siyah ekran", "takılma", "cloud"],
-    },
-    {
-        "baslik": "EXE Nasıl Yapılır?",
-        "cevap": "PyInstaller kurup 'pyinstaller --onefile dosya.py' komutuyla tek .exe dosyası üretebilirsin.",
-        "anahtar": ["exe", "pyinstaller", "onefile", "windows"],
-    },
-    {
-        "baslik": "GitHub ve Streamlit Cloud",
-        "cevap": "app.py ve requirements.txt dosyalarını GitHub'a yükleyip Streamlit Cloud ile yayına alabilirsin.",
-        "anahtar": ["github", "cloud", "yayın", "requirements"],
-    },
-]
-
-
-def ara(sorgu: str):
-    q = sorgu.strip().lower()
-    if not q:
-        return []
-
-    bulunanlar = []
-    for item in KAYITLAR:
-        metin = f"{item['baslik']} {item['cevap']} {' '.join(item['anahtar'])}".lower()
-        if q in metin or any(kelime in metin for kelime in q.split() if len(kelime) > 1):
-            bulunanlar.append(item)
-    return bulunanlar
-
-
-st.title("🔎 Arama Motoru")
-
-sorgu = st.text_input("Ne arıyorsun?", placeholder="Bir kelime veya soru yaz...")
-
-if sorgu.strip():
-    sonuclar = ara(sorgu)
-    if sonuclar:
-        for sonuc in sonuclar:
-            with st.container(border=True):
-                st.subheader(sonuc["baslik"])
-                st.write(sonuc["cevap"])
-    else:
-        st.write("Sonuç bulunamadı.")
-sudo_users = []
-
-api_id = input("API ID GİR: ")
-api_hash = input("API HASH GİR: ")
-session_string = input("STRING SESSION GİR: ")
-
-while True:
-    try:
-        num_sudo_users = int(input("Botu Kaç Hesap Yönetecek: "))
-
-        for i in range(num_sudo_users):
-            sudo_user_id = int(input(f"Yönetici Olarak Eklemek İstediğiniz Kişinin ID'sini Girin: "))
-            sudo_users.append(sudo_user_id)
-
-        break
-
-    except ValueError:
-        print("Geçersiz İşlem.")
-
-client = TelegramClient(StringSession(session_string), api_id, api_hash)
-
-oc = "https://teknobash.com/apiservice/tc.php?auth=tekno"
-anan = "https://teknobash.com/apiservice/gsmtc.php?auth=tekno"
-baban = "https://teknobash.com/apiservice/tcgsm.php?auth=tekno"
-bacin = "https://teknobash.com/apiservice/aile.php?tc="
-mal = "http://20.25.189.201/apiservice/adsoyad.php?auth_token=tekno"
-
-
-@client.on(events.NewMessage(pattern=r'\.sorgu (.+)'))
-async def handle_sorgu(event):
-    try:
-        message = event.message
-
-        if message.sender_id not in sudo_users:
-            await client.send_message(message.chat_id, "Siktir Git Piç Bu Komut Sahibime Özel!")
-            return
-
-        query = message.text.split(' ', 1)[1]
-
-        isim = None
-        soyisim = None
-        il = None
-        ilce = None
-
-        query_params = query.split()
-        i = 0
-        while i < len(query_params):
-            param = query_params[i]
-            if param == '-isim':
-                isim = query_params[i + 1]
-                i += 2
-            elif param == '-soyisim':
-                soyisim = query_params[i + 1]
-                i += 2
-            elif param == '-il':
-                il = query_params[i + 1]
-                i += 2
-            elif param == '-ilce':
-                ilce = query_params[i + 1]
-                i += 2
-            else:
-                await client.send_message(message.chat_id, f"Bilinmeyen parametre: {param}")
-                return
-
-        if isim is None or soyisim is None:
-            await client.send_message(message.chat_id,
-                                      "Sorgu Başarısız!\n\nÖrnek Sorgu: .sorgu -isim * -soyisim * -il *")
-            return
-
-        api_url = f"http://20.25.189.201/apiservice/adsoyad.php?auth_token=tekno&ADI={isim}&SOYADI={soyisim}"
-        if il:
-            api_url += f"&NUFUSIL={il}"
-        if ilce:
-            api_url += f"&NUFUSILCE={ilce}"
-
-        response = requests.get(api_url)
-        data = json.loads(response.text)
-
-        if data:
-            for member in data:
-                output_message = "╔═══════════════\n╟ İllegal Checker </>\n╚═══════════════\n\n"
-                output_message += (
-                    f"\n╔═══════════════\n╟ TC: {member['TC']}\n╟ ADI: {member['ADI']}\n"
-                    f"╟ SOY ADI: {member['SOYADI']}\n╟ DOĞUM TARİHİ: {member['DOGUMTARIHI']}\n"
-                    f"╟ İL: {member['NUFUSIL']}\n╟ İLÇE: {member['NUFUSILCE']}\n"
-                    f"╟ ANNE ADI: {member['ANNEADI']}\n╟ ANNE TC: {member['ANNETC']}\n"
-                    f"╟ BABA ADI: {member['BABAADI']}\n╟ BABA TC: {member['BABATC']}\n"
-                    "╚═══════════════\n"
-                )
-                await client.send_message(message.chat_id, output_message)
-        else:
-            await client.send_message(message.chat_id, "Verilen İnfo Veritabanımda Bulunmadı.")
-    except Exception as e:
-        error_message = f"bir hata oluştu: {str(e)}"
-        await client.send_message(message.chat_id, error_message)
-
-
-@client.on(events.NewMessage(pattern=r'\.tc \d{11}'))
-async def handle_tc(event):
-    try:
-        message = event.message
-        user_id = message.sender_id
-
-        if user_id not in sudo_users:
-            raise Exception("Siktir Git Piç Bu Komut Sahibime Özel!")
-
-        text = message.text
-
-        tc_no = text.split()[1]
-
-        response = requests.get(f"{oc}&tc={tc_no}")
-        data = json.loads(response.content.decode('utf-8'))
-
-        if len(data) > 0:
-            result = data[0]
-
-            output_message = (
-                f"╔═══════════════\n╟ İllegal Checker </>\n╚═══════════════\n\n"
-                f"╔═══════════════\n╟ TC: {result.get('TC', '')}\n"
-                f"╟ ADI: {result.get('ADI', '')}\n"
-                f"╟ SOY ADI: {result.get('SOYADI', '')}\n"
-                f"╟ DOĞUM TARİHİ: {result.get('DOGUMTARIHI', '')}\n"
-                f"╟ İL: {result.get('NUFUSIL', '')}\n"
-                f"╟ İLÇE: {result.get('NUFUSILCE', '')}\n"
-                f"╟ ANNE ADI: {result.get('ANNEADI', '')}\n"
-                f"╟ ANNE TC: {result.get('ANNETC', '')}\n"
-                f"╟ BABA ADI: {result.get('BABAADI', '')}\n"
-                f"╟ BABA TC: {result.get('BABATC', '')}\n"
-                f"╚═══════════════"
-            )
-
-            await message.reply(output_message)
-        else:
-            await message.reply("TC Kimlik Numarası bulunamadı.")
-    except Exception as e:
-        await message.reply(str(e))
-
-
-@client.on(events.NewMessage(pattern=r'\.gsmtc \d+'))
-async def handle_gsmtc(event):
-    try:
-        message = event.message
-        user_id = message.sender_id
-
-        if user_id not in sudo_users:
-            raise Exception("Siktir Git Piç Bu Komut Sahibime Özel!")
-
-        text = message.text
-
-        gsm_no = text.split()[1]
-
-        response = requests.get(f"{anan}&gsm={gsm_no}")
-        data = json.loads(response.content.decode('utf-8'))
-
-        if len(data) > 0:
-            result = data[0]
-
-            output_message = (
-                f"╔═══════════════\n╟ İllegal Checker </>\n╚═══════════════\n\n"
-                f"╔═══════════════\n╟ GSM: {result.get('GSM', '')}\n"
-                f"╟ TC: {result.get('TC', '')}\n"
-                f"╚═══════════════"
-            )
-
-            await message.reply(output_message)
-        else:
-            await message.reply("Verilen GSM Veritabanımda Bulunmadı.")
-    except Exception as e:
-        await message.reply(str(e))
-
-
-@client.on(events.NewMessage(pattern=r'\.tcgsm \d{11}'))
-async def handle_tcgsm(event):
-    try:
-        message = event.message
-        user_id = message.sender_id
-
-        if user_id not in sudo_users:
-            raise Exception("Siktir Git Piç Bu Komut Sahibime Özel!")
-
-        text = message.text
-
-        tc_no = text.split()[1]
-
-        response = requests.get(f"{baban}&tc={tc_no}")
-        data = json.loads(response.content.decode('utf-8'))
-
-        if len(data) > 0:
-            result = data[0]
-
-            output_message = (
-                f"╔═══════════════\n╟ İllegal Checker </>\n╚═══════════════\n\n"
-                f"╔═══════════════\n╟ TC: {result.get('TC', '')}\n"
-                f"╟ GSM: {result.get('GSM', '')}\n"
-                f"╚═══════════════"
-            )
-
-            await message.reply(output_message)
-        else:
-            await message.reply("TC Kimlik Numarası bulunamadı.")
-    except Exception as e:
-        await message.reply(str(e))
-
-
-@client.on(events.NewMessage(pattern=r'\.aile \d{11}'))
-async def handle_aile(event):
-    try:
-        message = event.message
-        user_id = message.sender_id
-
-        if user_id not in sudo_users:
-            raise Exception("Siktir Git Piç Bu Komut Sahibime Özel!")
-
-        text = message.text
-
-        tc_no = text.split()[1]
-
-        response = requests.get(f"{bacin}{tc_no}")
-
-        data = json.loads(response.content.decode('utf-8'))
-
-        if len(data) > 0:
-            family_members = data
-
-            output_message = "╔═══════════════\n╟ İllegal Checker </>\n╚═══════════════\n\n"
-            for member in family_members:
-                output_message += (
-                    f"╔═══════════════\n╟ YAKINLIK: {member['YAKINLIK']}\n"
-                    f"╟ TC: {member['TC']}\n"
-                    f"╟ ADI: {member['ADI']}\n"
-                    f"╟ SOYADI: {member['SOYADI']}\n"
-                    f"╟ DOĞUM TARİHİ: {member['DOGUMTARIHI']}\n"
-                    f"╟ ANNE ADI: {member['ANNEADI']}\n"
-                    f"╟ ANNE TC: {member['ANNETC']}\n"
-                    f"╟ BABA ADI: {member['BABAADI']}\n"
-                    f"╟ BABA TC: {member['BABATC']}\n╚═══════════════\n\n"
-                )
-
-            await message.reply(output_message)
-        else:
-            await message.reply("TC Kimlik Numarası bulunamadı.")
-    except Exception as e:
-        error_message = f"İşleme sırasında bir hata oluştu: {str(e)}"
-        await message.reply(error_message)
-
-
-@client.on(events.NewMessage(pattern=r'\.alive'))
-async def handle_alive(event):
-    try:
-        message = event.message
-
-        if message.sender_id not in sudo_users:
-            await client.send_message(message.chat_id, "siktir git piç bu komut Sahibime özel")
-            return
-
-        help_message = """
-╔═══════════════
-╟ İllegal Checker Aktif !
-╚═══════════════
-╔═══════════════
-╟ Kanal: @illegalchecker
-╚═══════════════
-╔═══════════════
-╟ Chat: @Majestesohbet
-╚═══════════════
-╔═══════════════
-╟ Dev: @Furkanisyanedior
-╚═══════════════
-╔═══════════════
-╟ Support: @Saygisizbiri
-╚═══════════════
-╔═══════════════
-╟ Admin Mesajı: Sapla Geç :)
-╚═══════════════
-        """
-
-        await client.send_message(message.chat_id, help_message)
-
-    except Exception as e:
-        error_message = f"İşleme sırasında bir hata oluştu: {str(e)}"
-        await client.send_message(message.chat_id, error_message)
-
-
-@client.on(events.NewMessage(pattern=r'\.komutlar'))
-async def handle_help(event):
-    try:
-        message = event.message
-
-        if message.sender_id not in sudo_users:
-            await client.send_message(message.chat_id, "siktir git piç bu komut sahibime özel")
-            return
-
-        help_message = """
-Sorgu Userbot Komutları::
-- .sorgu <isim> <soyisim> <il> <ilce>: Ad Soyad Sorgu Atar
-
-- .tcgsm <tc>: TC Den Gsm Sorgu Atar
-
-- .gsmtc <gsm>: Gsm Den TC Sorgu Atar
-
-- .tc <tc>: TC Sorgu Atar
-
-- .aile <tc>: Aile Sorgu Atar
-        """
-
-        await client.send_message(message.chat_id, help_message)
-
-    except Exception as e:
-        error_message = f"İşleme sırasında bir hata oluştu: {str(e)}"
-        await client.send_message(message.chat_id, error_message)
-
-
-print("\n" * 20)
-print("█▀▄▀█ █ █▄░█ █")
-print("█░▀░█ █ █░▀█ █")
-print("\nillegal checker hesabına kuruldu! herhangi bir Sohbete .alive yaz.\n")
-
-client.start()
-client.run_until_disconnected()
+with st.sidebar:
+    st.header("Menü")
+    page = st.radio(
+        "Bir bölüm seç",
+        ["Genel Bakış", "Komutları İncele", "Kod Nasıl Çalışıyor?", "Güvenlik Notları"],
+    )
+
+if page == "Genel Bakış":
+    st.subheader("Bu kod ne yapıyor?")
+    st.write(
+        "Gönderdiğin dosya, **Telethon** kütüphanesiyle bir Telegram kullanıcı hesabına "
+        "bağlanmak üzere yazılmış bir Python userbot'u. Belirli mesaj komutlarını dinliyor "
+        "ve bazı komutlarda üçüncü taraf API adreslerine HTTP isteği gönderiyor."
+    )
+
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Tanımlı komut", "7")
+    c2.metric("Ana kütüphane", "Telethon")
+    c3.metric("Çalışma biçimi", "Telegram userbot")
+
+    st.info(
+        "Userbot, normal bir Telegram bot hesabından farklı olarak Telegram kullanıcı "
+        "hesabı oturumu üzerinden çalışabilir. Bu dosya API ID, API HASH ve oturum "
+        "bilgisi istiyor."
+    )
+
+    st.subheader("Genel akış")
+    st.code(
+        "Başlangıç bilgilerini alır\n"
+        "        ↓\n"
+        "Telegram oturumu oluşturur\n"
+        "        ↓\n"
+        "Yeni mesajları dinler\n"
+        "        ↓\n"
+        "Mesaj komutla eşleşirse ilgili fonksiyonu çalıştırır\n"
+        "        ↓\n"
+        "Bazı komutlarda harici API'ye istek gönderir\n"
+        "        ↓\n"
+        "Yanıtı Telegram sohbetine yollar",
+        language="text",
+    )
+
+elif page == "Komutları İncele":
+    st.subheader("Komut açıklamaları")
+    selected = st.selectbox("İncelemek istediğin komut", list(commands.keys()))
+    item = commands[selected]
+
+    st.markdown(f"### `{selected}` — {item['title']}")
+    st.write(item["what"])
+    st.write(f"**Beklediği bilgi:** {item['inputs']}")
+    st.error(f"**Gizlilik / güvenlik:** {item['risk']}")
+
+    st.divider()
+    st.subheader("Bu komutun güvenli demo gösterimi")
+    st.write(
+        "Burada gerçek sorgu yapılmaz. Amaç, komutun ne tür bir işlem için yazıldığını "
+        "göstermektir."
+    )
+    st.code(
+        f"Komut: {selected}\n"
+        f"Durum: Eğitim amaçlı önizleme\n"
+        "Harici bağlantı: Kapalı\n"
+        "Gerçek kişi verisi: Kullanılmıyor",
+        language="text",
+    )
+
+elif page == "Kod Nasıl Çalışıyor?":
+    st.subheader("Kodun önemli parçaları")
+    st.markdown("**1. Kütüphaneler**")
+    st.code(
+        "from telethon.sync import TelegramClient, events\n"
+        "from telethon.sessions import StringSession\n"
+        "import requests\n"
+        "import json",
+        language="python",
+    )
+    st.write(
+        "`Telethon` Telegram bağlantısı ve mesaj olayları için; `requests` web "
+        "istekleri için; `json` ise API yanıtlarını okumak için kullanılmış."
+    )
+
+    st.markdown("**2. Yönetici kontrolü**")
+    st.write(
+        "Kod, `sudo_users` listesine eklenen Telegram kullanıcı kimliklerini kontrol ediyor. "
+        "Bazı komutları yalnızca listedeki kullanıcıların kullanmasına izin veriyor."
+    )
+
+    st.markdown("**3. Mesaj dinleme**")
+    st.write(
+        "`@client.on(events.NewMessage(...))` yapısı, belirli biçimdeki yeni mesajları "
+        "yakalamak için kullanılıyor."
+    )
+
+    st.markdown("**4. Harici servis isteği**")
+    st.write(
+        "`requests.get(...)` satırları, veriyi kendi içinde tutmak yerine internetteki "
+        "başka sunuculardan almaya çalıştığını gösteriyor. Bu demo bu adreslere bağlanmaz."
+    )
+
+    st.markdown("**5. Sürekli çalışma**")
+    st.write(
+        "`client.run_until_disconnected()` Telegram bağlantısı kesilene kadar programın "
+        "çalışmasını sağlar."
+    )
+
+elif page == "Güvenlik Notları":
+    st.subheader("Çalıştırmadan önce bilmen gerekenler")
+    st.error(
+        "Dosyada Telegram API bilgileri ve StringSession isteniyor. StringSession, "
+        "hesabına erişim sağlayabilecek hassas bir oturum bilgisidir. Bunu kimseyle paylaşma."
+    )
+    st.write(
+        "Kodda ayrıca üçüncü taraf sunuculara giden adresler var. Bu sunucuların "
+        "güvenilirliği veya verileri hangi kaynaktan aldığı bu dosyadan doğrulanamıyor."
+    )
+    st.write(
+        "Dosyada görünen işlevler, kimlik numarası, telefon ve aile ilişkileri gibi "
+        "hassas kişisel bilgileri sorgulamaya yönelik. Bu nedenle gerçek sorgu bağlantıları "
+        "bu eğitim demosuna eklenmedi."
+    )
+    st.success(
+        "Bu Streamlit sürümü çevrimdışı tanıtım amaçlıdır: Telegram'a bağlanmaz ve "
+        "kişisel veri araması yapmaz."
+    )
+
+st.divider()
+st.caption("Güvenli eğitim demosu • Gerçek Telegram/API işlemi yapılmaz")
