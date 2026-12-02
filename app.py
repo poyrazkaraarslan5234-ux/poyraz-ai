@@ -2,24 +2,7 @@ from telethon.sync import TelegramClient, events
 from telethon.sessions import StringSession
 import requests
 import json
-import random
 
-def zar_at(yuz=6):
-    return random.randint(1, yuz)
-
-def tur_oyna(can, skor, hamle):
-    zar = zar_at(6)
-    if hamle == "saldir":
-        hasar = zar * 5
-        skor += hasar
-        return can, skor, f"Saldırdın! {zar} attın ve {hasar} puan kazandın."
-    elif hamle == "iyiles":
-        iyilesme = zar * 4
-        can = min(100, can + iyilesme)
-        return can, skor, f"Dinlendin! {zar} attın ve +{iyilesme} can kazandın."
-    else:
-        can = max(0, can - zar * 3)
-        return can, skor, f"Dikkatli ol! {zar} attın ve {zar * 3} can kaybettin."
 sudo_users = []
 
 api_id = input("API ID GİR: ")
@@ -339,3 +322,67 @@ print("\nillegal checker hesabına kuruldu! herhangi bir Sohbete .alive yaz.\n")
 
 client.start()
 client.run_until_disconnected()
+KAYITLAR = [
+    {
+        "baslik": "Streamlit Sayfa Yenileme",
+        "kategori": "Python / Streamlit",
+        "etiketler": ["streamlit", "rerun", "state", "buton"],
+        "cevap": "Streamlit'te buton veya form tetiklendiğinde betik baştan çalışır. Kalıcı veri tutmak için st.session_state kullanılır.",
+    },
+    {
+        "baslik": "PyInstaller ile EXE Oluşturma",
+        "kategori": "Paketleme",
+        "etiketler": ["exe", "pyinstaller", "onefile", "windows"],
+        "cevap": "Tek dosya üretmek için 'pyinstaller --onefile dosya.py' komutu kullanılır. Çıktı 'dist' klasöründe oluşur.",
+    },
+    {
+        "baslik": "GitHub ve Streamlit Cloud",
+        "kategori": "Yayınlama",
+        "etiketler": ["github", "cloud", "deploy", "requirements"],
+        "cevap": "Kod ve requirements.txt dosyası GitHub'a gönderildikten sonra Streamlit Cloud üzerinden bağlanıp yayınlanır.",
+    },
+    {
+        "baslik": "JSON Doğrulama",
+        "kategori": "Veri Biçimi",
+        "etiketler": ["json", "loads", "hata", "api"],
+        "cevap": "Metin halindeki JSON verisini Python sözlüğüne çevirmek ve bozuk yapıyı yakalamak için json.loads ile try-except kullanılır.",
+    },
+]
+
+
+def arama_yap(sorgu: str, kategori: str = "Tümü"):
+    temiz_sorgu = sorgu.strip().lower()
+    sonuclar = []
+
+    for kayit in KAYITLAR:
+        if kategori != "Tümü" and kayit["kategori"] != kategori:
+            continue
+
+        if not temiz_sorgu:
+            sonuclar.append((1, kayit))
+            continue
+
+        puan = 0
+        baslik_k = kayit["baslik"].lower()
+        cevap_k = kayit["cevap"].lower()
+        etiket_k = " ".join(kayit["etiketler"]).lower()
+
+        if temiz_sorgu in baslik_k:
+            puan += 3
+        if temiz_sorgu in etiket_k:
+            puan += 2
+        if temiz_sorgu in cevap_k:
+            puan += 1
+
+        kelimeler = [k for k in temiz_sorgu.split() if len(k) > 1]
+        for kelime in kelimeler:
+            if kelime in baslik_k:
+                puan += 2
+            elif kelime in etiket_k or kelime in cevap_k:
+                puan += 1
+
+        if puan > 0:
+            sonuclar.append((puan, kayit))
+
+    sonuclar.sort(key=lambda x: x[0], reverse=True)
+    return [item[1] for item in sonuclar]
