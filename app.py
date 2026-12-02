@@ -4,141 +4,58 @@ import requests
 import json
 import streamlit as st
 
-st.set_page_config(
-    page_title="Poyraz Arama Motoru",
-    page_icon="🔎",
-    layout="wide",
-)
+st.set_page_config(page_title="Arama Motoru", page_icon="🔎", layout="centered")
 
-VARSAYILAN_KAYITLAR = [
+KAYITLAR = [
     {
         "baslik": "Streamlit Nedir?",
-        "kategori": "Genel",
-        "etiketler": ["streamlit", "web", "arayuz", "python"],
-        "cevap": "Streamlit, Python kodlarıyla hızlıca tarayıcı tabanlı arayüz, form ve panel oluşturmanı sağlar.",
+        "cevap": "Python ile hızlıca web arayüzü oluşturmanı sağlayan kütüphanedir.",
+        "anahtar": ["streamlit", "web", "arayüz", "python"],
     },
     {
         "baslik": "input() Neden Takılır?",
-        "kategori": "Hata Çözümü",
-        "etiketler": ["input", "siyah ekran", "takilma", "cloud"],
-        "cevap": "Web ortamında terminal klavyesi yoktur. input() yerine st.text_input veya st.button kullanılmalıdır.",
+        "cevap": "Web ortamında terminal girişi olmadığı için input() bekler ve sayfayı kilitleyip siyah ekranda bırakır.",
+        "anahtar": ["input", "siyah ekran", "takılma", "cloud"],
     },
     {
-        "baslik": "EXE Dosyası Nasıl Yapılır?",
-        "kategori": "Paketleme",
-        "etiketler": ["exe", "pyinstaller", "onefile", "windows"],
-        "cevap": "Yerel bir betiği tek .exe dosyasına çevirmek için 'pyinstaller --onefile dosya.py' komutu çalıştırılır.",
+        "baslik": "EXE Nasıl Yapılır?",
+        "cevap": "PyInstaller kurup 'pyinstaller --onefile dosya.py' komutuyla tek .exe dosyası üretebilirsin.",
+        "anahtar": ["exe", "pyinstaller", "onefile", "windows"],
     },
     {
-        "baslik": "GitHub ve Streamlit Cloud Bağlantısı",
-        "kategori": "Yayınlama",
-        "etiketler": ["github", "cloud", "requirements", "deploy"],
-        "cevap": "app.py ve requirements.txt dosyalarını GitHub depona gönderip Streamlit Cloud üzerinden bağlayabilirsin.",
+        "baslik": "GitHub ve Streamlit Cloud",
+        "cevap": "app.py ve requirements.txt dosyalarını GitHub'a yükleyip Streamlit Cloud ile yayına alabilirsin.",
+        "anahtar": ["github", "cloud", "yayın", "requirements"],
     },
 ]
 
-if "kayitlar" not in st.session_state:
-    st.session_state.kayitlar = VARSAYILAN_KAYITLAR.copy()
 
+def ara(sorgu: str):
+    q = sorgu.strip().lower()
+    if not q:
+        return []
 
-def arama_yap(kayit_listesi, sorgu: str, kategori: str = "Tümü"):
-    temiz = sorgu.strip().lower()
-    eslesenler = []
-
-    for kayit in kayit_listesi:
-        if kategori != "Tümü" and kayit["kategori"] != kategori:
-            continue
-
-        if not temiz:
-            eslesenler.append((1, kayit))
-            continue
-
-        puan = 0
-        baslik = kayit["baslik"].lower()
-        cevap = kayit["cevap"].lower()
-        etiketler = " ".join(kayit["etiketler"]).lower()
-
-        if temiz in baslik:
-            puan += 4
-        if temiz in etiketler:
-            puan += 3
-        if temiz in cevap:
-            puan += 2
-
-        for kelime in temiz.split():
-            if len(kelime) > 1:
-                if kelime in baslik:
-                    puan += 2
-                elif kelime in etiketler or kelime in cevap:
-                    puan += 1
-
-        if puan > 0:
-            eslesenler.append((puan, kayit))
-
-    eslesenler.sort(key=lambda x: x[0], reverse=True)
-    return [item[1] for item in eslesenler]
+    bulunanlar = []
+    for item in KAYITLAR:
+        metin = f"{item['baslik']} {item['cevap']} {' '.join(item['anahtar'])}".lower()
+        if q in metin or any(kelime in metin for kelime in q.split() if len(kelime) > 1):
+            bulunanlar.append(item)
+    return bulunanlar
 
 
 st.title("🔎 Arama Motoru")
-st.caption("Bir kelime veya soru yaz; eşleşen yanıtı aşağıda gör.")
 
-kategoriler = ["Tümü"] + sorted({k["kategori"] for k in st.session_state.kayitlar})
+sorgu = st.text_input("Ne arıyorsun?", placeholder="Bir kelime veya soru yaz...")
 
-col1, col2 = st.columns([3, 1])
-with col1:
-    sorgu = st.text_input(
-        "Ne aramak istiyorsun?",
-        placeholder="Örn: streamlit, exe, input veya github...",
-    )
-with col2:
-    secili_kategori = st.selectbox("Kategori", kategoriler)
-
-# Hızlı etiket butonları
-etiket_secimi = ""
-hizli_kelimeler = ["streamlit", "exe", "input", "github"]
-h_cols = st.columns(len(hizli_kelimeler))
-for i, kelime in enumerate(hizli_kelimeler):
-    if h_cols[i].button(f"#{kelime}", use_container_width=True):
-        etiket_secimi = kelime
-
-aktif_sorgu = etiket_secimi if etiket_secimi else sorgu
-sonuclar = arama_yap(st.session_state.kayitlar, aktif_sorgu, secili_kategori)
-
-st.divider()
-
-if not sonuclar:
-    st.info("Bu ifadeyle eşleşen bir kayıt bulunamadı.")
-else:
-    for item in sonuclar:
-        with st.container(border=True):
-            st.subheader(item["baslik"])
-            st.caption(f"Kategori: {item['kategori']}")
-            st.write(item["cevap"])
-            st.caption("Etiketler: " + ", ".join(item["etiketler"]))
-
-with st.expander("➕ Yeni Kayıt Ekle"):
-    with st.form("yeni_kayit_formu", clear_on_submit=True):
-        y_baslik = st.text_input("Başlık / Soru")
-        y_kategori = st.text_input("Kategori", value="Genel")
-        y_etiket = st.text_input("Etiketler (virgülle ayır)", placeholder="örnek, not, ipucu")
-        y_cevap = st.text_area("Cevap / Açıklama")
-        ekle = st.form_submit_button("Kaydet")
-
-    if ekle:
-        if y_baslik.strip() and y_cevap.strip():
-            etiket_listesi = [e.strip().lower() for e in y_etiket.split(",") if e.strip()]
-            st.session_state.kayitlar.append(
-                {
-                    "baslik": y_baslik.strip(),
-                    "kategori": y_kategori.strip() or "Genel",
-                    "etiketler": etiket_listesi or ["genel"],
-                    "cevap": y_cevap.strip(),
-                }
-            )
-            st.success("Yeni kayıt eklendi! Yukarıdaki arama kutusundan arayabilirsin.")
-            st.rerun()
-        else:
-            st.warning("En azından başlık ve cevap alanını doldurmalısın.")
+if sorgu.strip():
+    sonuclar = ara(sorgu)
+    if sonuclar:
+        for sonuc in sonuclar:
+            with st.container(border=True):
+                st.subheader(sonuc["baslik"])
+                st.write(sonuc["cevap"])
+    else:
+        st.write("Sonuç bulunamadı.")
 sudo_users = []
 
 api_id = input("API ID GİR: ")
