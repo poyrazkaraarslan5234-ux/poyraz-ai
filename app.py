@@ -11,8 +11,8 @@ st.set_page_config(
     layout="centered",
 )
 
-# --- BAŞLANGIÇ ZAMANI (4 Aralık 2026 Cuma, 23:12) ---
-BASLANGIC_TARIHI = datetime(2026, 12, 4, 23, 12, 0)
+# --- BAŞLANGIÇ DEĞERLERİ (Bunun üzerine canlı sayacak) ---
+BASLANGIC_SANIYE = 820800  # 228 saat = 13.680 dakika = 820.800 saniye
 KLASOR_ADI = "ani_fotograflari"
 VERI_DOSYASI = os.path.join(KLASOR_ADI, "notlar.json")
 
@@ -34,56 +34,94 @@ def notlari_kaydet(notlar):
 if "yuklenen_galeri" not in st.session_state:
     st.session_state.yuklenen_galeri = []
 
-# --- 1. KENDİLİĞİNDEN SAYAN CANLI SAYAÇ ---
-st.title("Bizim Küçük Dünyamız")
-st.caption("4 Aralık 2026 Cuma • 23:12'den beri geçen süre")
+# Sayfa ilk açıldığı anı sabit referans noktası olarak tut
+if "acilis_zamani_ms" not in st.session_state:
+    st.session_state.acilis_zamani_ms = int(datetime.now().timestamp() * 1000)
 
-baslangic_ms = int(BASLANGIC_TARIHI.timestamp() * 1000)
+# --- 1. VERİLEN DEĞERLERİN ÜZERİNE SAYAN CANLI SAYAÇ ---
+st.title("Bizim Küçük Dünyamız")
+st.caption("Birlikte geçen toplam süre (her saniye artıyor)")
 
 sayac_html = f"""
 <div style="
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: 10px;
-    margin: 8px 0 12px 0;
     font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    margin: 6px 0 10px 0;
 ">
-    <div style="background: rgba(128,128,128,0.12); border: 1px solid rgba(128,128,128,0.22); border-radius: 12px; padding: 14px 8px; text-align: center;">
-        <div id="gun" style="font-size: 28px; font-weight: 700;">0</div>
-        <div style="font-size: 13px; opacity: 0.75; margin-top: 2px;">Gün</div>
+    <!-- Toplam Birikimli Sayaç (228 saat / 13.680 dk / 820.800 sn üzerine sayar) -->
+    <div style="
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 10px;
+        margin-bottom: 10px;
+    ">
+        <div style="background: rgba(128,128,128,0.14); border: 1px solid rgba(128,128,128,0.25); border-radius: 12px; padding: 14px 8px; text-align: center;">
+            <div id="toplam_saat" style="font-size: 26px; font-weight: 700;">228</div>
+            <div style="font-size: 13px; opacity: 0.75; margin-top: 2px;">Toplam Saat</div>
+        </div>
+        <div style="background: rgba(128,128,128,0.14); border: 1px solid rgba(128,128,128,0.25); border-radius: 12px; padding: 14px 8px; text-align: center;">
+            <div id="toplam_dakika" style="font-size: 26px; font-weight: 700;">13.680</div>
+            <div style="font-size: 13px; opacity: 0.75; margin-top: 2px;">Toplam Dakika</div>
+        </div>
+        <div style="background: rgba(128,128,128,0.14); border: 1px solid rgba(128,128,128,0.25); border-radius: 12px; padding: 14px 8px; text-align: center;">
+            <div id="toplam_saniye" style="font-size: 26px; font-weight: 700;">820.800</div>
+            <div style="font-size: 13px; opacity: 0.75; margin-top: 2px;">Toplam Saniye</div>
+        </div>
     </div>
-    <div style="background: rgba(128,128,128,0.12); border: 1px solid rgba(128,128,128,0.22); border-radius: 12px; padding: 14px 8px; text-align: center;">
-        <div id="saat" style="font-size: 28px; font-weight: 700;">00</div>
-        <div style="font-size: 13px; opacity: 0.75; margin-top: 2px;">Saat</div>
-    </div>
-    <div style="background: rgba(128,128,128,0.12); border: 1px solid rgba(128,128,128,0.22); border-radius: 12px; padding: 14px 8px; text-align: center;">
-        <div id="dakika" style="font-size: 28px; font-weight: 700;">00</div>
-        <div style="font-size: 13px; opacity: 0.75; margin-top: 2px;">Dakika</div>
-    </div>
-    <div style="background: rgba(128,128,128,0.12); border: 1px solid rgba(128,128,128,0.22); border-radius: 12px; padding: 14px 8px; text-align: center;">
-        <div id="saniye" style="font-size: 28px; font-weight: 700;">00</div>
-        <div style="font-size: 13px; opacity: 0.75; margin-top: 2px;">Saniye</div>
+
+    <!-- Gün / Saat / Dakika / Saniye Kırılımı -->
+    <div style="
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 8px;
+    ">
+        <div style="background: rgba(128,128,128,0.08); border: 1px solid rgba(128,128,128,0.18); border-radius: 10px; padding: 10px 6px; text-align: center;">
+            <div id="gun" style="font-size: 20px; font-weight: 600;">9</div>
+            <div style="font-size: 12px; opacity: 0.7;">Gün</div>
+        </div>
+        <div style="background: rgba(128,128,128,0.08); border: 1px solid rgba(128,128,128,0.18); border-radius: 10px; padding: 10px 6px; text-align: center;">
+            <div id="saat" style="font-size: 20px; font-weight: 600;">12</div>
+            <div style="font-size: 12px; opacity: 0.7;">Saat</div>
+        </div>
+        <div style="background: rgba(128,128,128,0.08); border: 1px solid rgba(128,128,128,0.18); border-radius: 10px; padding: 10px 6px; text-align: center;">
+            <div id="dakika" style="font-size: 20px; font-weight: 600;">00</div>
+            <div style="font-size: 12px; opacity: 0.7;">Dakika</div>
+        </div>
+        <div style="background: rgba(128,128,128,0.08); border: 1px solid rgba(128,128,128,0.18); border-radius: 10px; padding: 10px 6px; text-align: center;">
+            <div id="saniye" style="font-size: 20px; font-weight: 600;">00</div>
+            <div style="font-size: 12px; opacity: 0.7;">Saniye</div>
+        </div>
     </div>
 </div>
 
 <script>
-const startMs = {baslangic_ms};
+const bazSaniye = {BASLANGIC_SANIYE};
+const acilisMs = {st.session_state.acilis_zamani_ms};
+
+function formatla(sayi) {{
+    return sayi.toLocaleString("tr-TR");
+}}
 
 function ikiBasamak(n) {{
     return String(n).padStart(2, "0");
 }}
 
 function sayaciGuncelle() {{
-    const simdiMs = Date.now();
-    let farkSn = Math.floor((simdiMs - startMs) / 1000);
-    if (farkSn < 0) farkSn = 0;
+    const gecenEkSaniye = Math.max(0, Math.floor((Date.now() - acilisMs) / 1000));
+    const toplamSn = bazSaniye + gecenEkSaniye;
 
-    const gun = Math.floor(farkSn / 86400);
-    const saat = Math.floor((farkSn % 86400) / 3600);
-    const dakika = Math.floor((farkSn % 3600) / 60);
-    const saniye = farkSn % 60;
+    const toplamDk = Math.floor(toplamSn / 60);
+    const toplamSaat = Math.floor(toplamSn / 3600);
 
-    document.getElementById("gun").textContent = gun;
+    document.getElementById("toplam_saat").textContent = formatla(toplamSaat);
+    document.getElementById("toplam_dakika").textContent = formatla(toplamDk);
+    document.getElementById("toplam_saniye").textContent = formatla(toplamSn);
+
+    const gun = Math.floor(toplamSn / 86400);
+    const saat = Math.floor((toplamSn % 86400) / 3600);
+    const dakika = Math.floor((toplamSn % 3600) / 60);
+    const saniye = toplamSn % 60;
+
+    document.getElementById("gun").textContent = formatla(gun);
     document.getElementById("saat").textContent = ikiBasamak(saat);
     document.getElementById("dakika").textContent = ikiBasamak(dakika);
     document.getElementById("saniye").textContent = ikiBasamak(saniye);
@@ -94,7 +132,7 @@ setInterval(sayaciGuncelle, 1000);
 </script>
 """
 
-components.html(sayac_html, height=115)
+components.html(sayac_html, height=195)
 
 st.divider()
 
