@@ -2,6 +2,7 @@ import os
 import json
 from datetime import datetime, date
 import streamlit as st
+import streamlit.components.v1 as components
 from PIL import Image
 
 st.set_page_config(
@@ -10,8 +11,8 @@ st.set_page_config(
     layout="centered",
 )
 
-# --- AYARLAR ---
-TANISMA_TARIHI = datetime(2025, 1, 1, 0, 0)  # Yıl, Ay, Gün, Saat, Dakika olarak güncelle
+# --- BAŞLANGIÇ ZAMANI (4 Aralık 2026 Cuma, 23:12) ---
+BASLANGIC_TARIHI = datetime(2026, 12, 4, 23, 12, 0)
 KLASOR_ADI = "ani_fotograflari"
 VERI_DOSYASI = os.path.join(KLASOR_ADI, "notlar.json")
 
@@ -30,28 +31,70 @@ def notlari_kaydet(notlar):
         json.dump(notlar, f, ensure_ascii=False, indent=2)
 
 
-# Oturum içinde yüklenen görselleri yedek tutmak için liste
 if "yuklenen_galeri" not in st.session_state:
     st.session_state.yuklenen_galeri = []
 
-# --- 1. TANIŞMA SAYAÇ ALANI ---
+# --- 1. KENDİLİĞİNDEN SAYAN CANLI SAYAÇ ---
 st.title("Bizim Küçük Dünyamız")
-st.caption("Tanıştığımız günden bugüne geçen süre")
+st.caption("4 Aralık 2026 Cuma • 23:12'den beri geçen süre")
 
-simdi = datetime.now()
-fark = simdi - TANISMA_TARIHI
+baslangic_ms = int(BASLANGIC_TARIHI.timestamp() * 1000)
 
-if fark.total_seconds() >= 0:
-    toplam_gun = fark.days
-    kalan_saat = fark.seconds // 3600
-    kalan_dakika = (fark.seconds % 3600) // 60
+sayac_html = f"""
+<div style="
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 10px;
+    margin: 8px 0 12px 0;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+">
+    <div style="background: rgba(128,128,128,0.12); border: 1px solid rgba(128,128,128,0.22); border-radius: 12px; padding: 14px 8px; text-align: center;">
+        <div id="gun" style="font-size: 28px; font-weight: 700;">0</div>
+        <div style="font-size: 13px; opacity: 0.75; margin-top: 2px;">Gün</div>
+    </div>
+    <div style="background: rgba(128,128,128,0.12); border: 1px solid rgba(128,128,128,0.22); border-radius: 12px; padding: 14px 8px; text-align: center;">
+        <div id="saat" style="font-size: 28px; font-weight: 700;">00</div>
+        <div style="font-size: 13px; opacity: 0.75; margin-top: 2px;">Saat</div>
+    </div>
+    <div style="background: rgba(128,128,128,0.12); border: 1px solid rgba(128,128,128,0.22); border-radius: 12px; padding: 14px 8px; text-align: center;">
+        <div id="dakika" style="font-size: 28px; font-weight: 700;">00</div>
+        <div style="font-size: 13px; opacity: 0.75; margin-top: 2px;">Dakika</div>
+    </div>
+    <div style="background: rgba(128,128,128,0.12); border: 1px solid rgba(128,128,128,0.22); border-radius: 12px; padding: 14px 8px; text-align: center;">
+        <div id="saniye" style="font-size: 28px; font-weight: 700;">00</div>
+        <div style="font-size: 13px; opacity: 0.75; margin-top: 2px;">Saniye</div>
+    </div>
+</div>
 
-    c1, c2, c3 = st.columns(3)
-    c1.metric("Gün", f"{toplam_gun}")
-    c2.metric("Saat", f"{kalan_saat}")
-    c3.metric("Dakika", f"{kalan_dakika}")
-else:
-    st.warning("Kodun başındaki TANISMA_TARIHI değerini geçmiş bir tarih olarak güncelle.")
+<script>
+const startMs = {baslangic_ms};
+
+function ikiBasamak(n) {{
+    return String(n).padStart(2, "0");
+}}
+
+function sayaciGuncelle() {{
+    const simdiMs = Date.now();
+    let farkSn = Math.floor((simdiMs - startMs) / 1000);
+    if (farkSn < 0) farkSn = 0;
+
+    const gun = Math.floor(farkSn / 86400);
+    const saat = Math.floor((farkSn % 86400) / 3600);
+    const dakika = Math.floor((farkSn % 3600) / 60);
+    const saniye = farkSn % 60;
+
+    document.getElementById("gun").textContent = gun;
+    document.getElementById("saat").textContent = ikiBasamak(saat);
+    document.getElementById("dakika").textContent = ikiBasamak(dakika);
+    document.getElementById("saniye").textContent = ikiBasamak(saniye);
+}}
+
+sayaciGuncelle();
+setInterval(sayaciGuncelle, 1000);
+</script>
+"""
+
+components.html(sayac_html, height=115)
 
 st.divider()
 
@@ -73,7 +116,6 @@ with st.form("foto_yukleme_formu", clear_on_submit=True):
             dosya_adi = f"{zaman_damgasi}.jpg"
             kayit_yolu = os.path.join(KLASOR_ADI, dosya_adi)
 
-            # Diske kaydet
             img.save(kayit_yolu, format="JPEG", quality=90)
 
             not_kaydi = not_metni.strip() if not_metni.strip() else "Güzel bir anı"
@@ -86,7 +128,6 @@ with st.form("foto_yukleme_formu", clear_on_submit=True):
             }
             notlari_kaydet(notlar)
 
-            # Oturum yedeğine ekle
             st.session_state.yuklenen_galeri.insert(
                 0,
                 {
