@@ -1,5 +1,5 @@
 import os
-from datetime import datetime, date
+from datetime import datetime, date, timedelta
 import streamlit as st
 import streamlit.components.v1 as components
 from PIL import Image
@@ -51,12 +51,28 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-BASLANGIC_SANIYE = 3 * 86400  # 3 gün üzerine sayar
 KLASOR_ADI = "ani_fotograflari"
+ZAMAN_DOSYASI = os.path.join(KLASOR_ADI, "baslangic_zamani.txt")
 os.makedirs(KLASOR_ADI, exist_ok=True)
 
-if "acilis_zamani_ms" not in st.session_state:
-    st.session_state.acilis_zamani_ms = int(datetime.now().timestamp() * 1000)
+
+def baslangic_zamani_al():
+    # Uygulama kapalıyken bile zamanın kesintisiz akması için sabit başlangıç zamanını dosyada tut
+    if os.path.exists(ZAMAN_DOSYASI):
+        with open(ZAMAN_DOSYASI, "r", encoding="utf-8") as f:
+            icerik = f.read().strip()
+            if icerik:
+                return datetime.fromisoformat(icerik)
+
+    # İlk çalıştırmada tam 3 gün önceyi başlangıç noktası yap ve kaydet
+    ilk_baslangic = datetime.now() - timedelta(days=3)
+    with open(ZAMAN_DOSYASI, "w", encoding="utf-8") as f:
+        f.write(ilk_baslangic.isoformat())
+    return ilk_baslangic
+
+
+baslangic_dt = baslangic_zamani_al()
+baslangic_ms = int(baslangic_dt.timestamp() * 1000)
 
 # --- EN ÜSTTE RENGARENK KOCAMAN GÜN SAYACI ---
 sayac_html = f"""
@@ -108,21 +124,19 @@ sayac_html = f"""
 </style>
 
 <script>
-const bazSaniye = {BASLANGIC_SANIYE};
-const acilisMs = {st.session_state.acilis_zamani_ms};
+const startMs = {baslangic_ms};
 
 function ikiBasamak(n) {{
     return String(n).padStart(2, "0");
 }}
 
 function sayaciGuncelle() {{
-    const ekSaniye = Math.max(0, Math.floor((Date.now() - acilisMs) / 1000));
-    const toplamSn = bazSaniye + ekSaniye;
+    const farkSn = Math.max(0, Math.floor((Date.now() - startMs) / 1000));
 
-    const gun = Math.floor(toplamSn / 86400);
-    const saat = Math.floor((toplamSn % 86400) / 3600);
-    const dakika = Math.floor((toplamSn % 3600) / 60);
-    const saniye = toplamSn % 60;
+    const gun = Math.floor(farkSn / 86400);
+    const saat = Math.floor((farkSn % 86400) / 3600);
+    const dakika = Math.floor((farkSn % 3600) / 60);
+    const saniye = farkSn % 60;
 
     document.getElementById("gun_sayisi").textContent = gun.toLocaleString("tr-TR");
     document.getElementById("alt_zaman").textContent =
