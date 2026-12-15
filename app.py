@@ -80,6 +80,7 @@ def yukle():
         "gunler": [],
         "foto": {},
         "sarkilar": [],
+        "ben_kimim": [],
     }
     for k, d in varsayilanlar.items():
         v.setdefault(k, d)
@@ -388,7 +389,7 @@ if adaylar:
             st.write(f"{x.get('mod', '')} {x['metin']}")
             st.caption(f"{x['kim']} · {x['tarih']}")
 
-sek = st.tabs(["💌 Mesajlar", "📸 Fotoğraflar", "📖 Günlük", "⏳ Özel"])
+sek = st.tabs(["💌 Mesajlar", "📸 Fotoğraflar", "📖 Günlük", "🎮 Ben Kimim?", "⏳ Özel"])
 
 
 # ============================================================
@@ -655,9 +656,120 @@ with sek[2]:
 
 
 # ============================================================
-# 4. ÖZEL SEKMESİ (Tekrarlı Günler, Çalma Listesi, Kategorili Liste, Ayarlar)
+# 4. BEN KİMİM? OYUNU (Kişiye Özel Gizli Kartlar)
 # ============================================================
 with sek[3]:
+    st.subheader("🕵️ Ben Kimim?")
+    st.caption(
+        f"Şu an **{kim}** seçili. Burada **sadece {kim} için** hazırlanan gizli kişileri/karakterleri görürsün. "
+        f"Eklediğin kişi ise **sadece {diger}** ekranında çıkar, senin ekranında görünmez!"
+    )
+
+    # Yeni "Ben Kimim?" kartı ekleme (hedef otomatik olarak karşı taraf: 'diger')
+    with st.form("ben_kimim_form", clear_on_submit=True):
+        gizli_kisi = st.text_input(
+            f"Gizli Kişi / Karakter ({diger} ekranında çıkacak)",
+            placeholder="Örn: Barış Manço, Spider-Man, Bizim İlk Buluşma...",
+        )
+        ipucu_1 = st.text_input("İpucu 1", placeholder="Örn: Gözlükleriyle ünlü...")
+        ipucu_2 = st.text_input("İpucu 2 (isteğe bağlı)", placeholder="Örn: Şarkılarıyla bilinir...")
+        ipucu_3 = st.text_input("İpucu 3 (isteğe bağlı)", placeholder="Örn: Anadolu rock...")
+        if st.form_submit_button("Gizli Kartı Gönder", use_container_width=True) and gizli_kisi.strip():
+            ipuclari = [x.strip() for x in [ipucu_1, ipucu_2, ipucu_3] if x.strip()]
+            veri["ben_kimim"].append({
+                "hazirlayan": kim,
+                "hedef": diger,  # Sadece karşı tarafın ekranında görünür
+                "kisi": gizli_kisi.strip(),
+                "ipuclari": ipuclari,
+                "tahmin": "",
+                "bilindi": False,
+                "tarih": date.today().strftime("%d.%m.%Y"),
+            })
+            kaydet(veri)
+            bildir(diger, f"senin için yeni bir 'Ben Kimim?' kartı hazırladı! 🕵️", kim, "Ben Kimim? 🎮")
+            st.success(f"Kart oluşturuldu! Sadece **{diger}** ekranında görünecek.")
+            st.rerun()
+
+    # Sadece şu anki kullanıcı ('kim') için olan kartları filtrele
+    bana_gelen_kartlar = [
+        (i, k) for i, k in enumerate(veri["ben_kimim"]) if k.get("hedef") == kim
+    ]
+
+    if not bana_gelen_kartlar:
+        st.info(f"Şu an {kim} için bekleyen gizli kart yok. {diger} senin için yeni bir kart ekleyebilir!")
+    else:
+        for gercek_idx, kart in bana_gelen_kartlar:
+            acik_ipuclari = kart.get("ipuclari", [])
+            with st.container(border=True):
+                st.markdown(f"**Hazırlayan:** {kart['hazirlayan']} · {kart.get('tarih', '')}")
+                if kart.get("bilindi"):
+                    st.success(f"🎉 Bildin! Gizli kişi: **{kart['kisi']}**")
+                else:
+                    st.markdown("❓ **Gizli Kişi:** `???` *(İpuçlarına bakarak tahmin et)*")
+                    if acik_ipuclari:
+                        for idx_ip, ip in enumerate(acik_ipuclari, 1):
+                            st.write(f"💡 **İpucu {idx_ip}:** {ip}")
+                    else:
+                        st.caption("İpucu girilmemiş, doğrudan tahmin edebilirsin!")
+
+                    tahmin_girdisi = st.text_input(
+                        "Tahminin nedir?",
+                        key=f"tahmin_in_{gercek_idx}",
+                        placeholder="Kim olduğunu yaz...",
+                    )
+                    tc1, tc2 = st.columns(2)
+                    if tc1.button("Tahmin Et", key=f"tahmin_btn_{gercek_idx}", use_container_width=True):
+                        if tahmin_girdisi.strip():
+                            v = yukle()
+                            guncel_kart = v["ben_kimim"][gercek_idx]
+                            guncel_kart["tahmin"] = tahmin_girdisi.strip()
+                            if tahmin_girdisi.strip().lower() == guncel_kart["kisi"].strip().lower():
+                                guncel_kart["bilindi"] = True
+                                kaydet(v)
+                                bildir(
+                                    diger,
+                                    f"'Ben Kimim?' kartında **{guncel_kart['kisi']}** tahminini DOĞRU bildi! 🎉",
+                                    kim,
+                                    "Doğru Tahmin 🎉",
+                                )
+                                st.balloons()
+                                st.rerun()
+                            else:
+                                kaydet(v)
+                                bildir(
+                                    diger,
+                                    f"'{guncel_kart['kisi']}' kartı için '{tahmin_girdisi.strip()}' tahminini yaptı (henüz bilemedi).",
+                                    kim,
+                                    "Yeni Tahmin 🕵️",
+                                )
+                                st.warning(f"'{tahmin_girdisi.strip()}' doğru değil, bir ipucu daha dene!")
+                                st.rerun()
+
+                    if tc2.button("Pas / Cevabı Gör", key=f"pas_btn_{gercek_idx}", use_container_width=True):
+                        v = yukle()
+                        v["ben_kimim"][gercek_idx]["bilindi"] = True
+                        kaydet(v)
+                        st.rerun()
+
+    # İsteğe bağlı: kendi oluşturduğun kartların durumunu gizli kişi adını göstermeden özetle
+    benim_eklediklerim = [k for k in veri["ben_kimim"] if k.get("hazirlayan") == kim]
+    if benim_eklediklerim:
+        with st.expander(f"📋 Senin {diger} için eklediğin kartlar ({len(benim_eklediklerim)})"):
+            for i, k in enumerate(veri["ben_kimim"]):
+                if k.get("hazirlayan") == kim:
+                    durum_ikonu = "✅ Bilindi" if k.get("bilindi") else "⏳ Bekliyor"
+                    c_k1, c_k2 = st.columns([5, 1])
+                    c_k1.write(f"**{k['kisi']}** → {durum_ikonu}" + (f" *(Son tahmin: {k['tahmin']})*" if k.get("tahmin") else ""))
+                    if c_k2.button("🗑️", key=f"ksil_{i}"):
+                        veri["ben_kimim"].pop(i)
+                        kaydet(veri)
+                        st.rerun()
+
+
+# ============================================================
+# 5. ÖZEL SEKMESİ (Tekrarlı Günler, Çalma Listesi, Kategorili Liste, Ayarlar)
+# ============================================================
+with sek[4]:
     st.subheader("⏳ Özel günler")
     with st.form("gun_form", clear_on_submit=True):
         c_g1, c_g2 = st.columns([2, 1])
