@@ -1,5 +1,8 @@
 import os
 import json
+import time
+import zipfile
+import io
 import random
 import urllib.request
 from datetime import datetime, date, timedelta
@@ -8,60 +11,42 @@ import streamlit.components.v1 as components
 from PIL import Image
 
 # ================= AYARLAR (BURAYI DÜZENLE) =================
-ISIMLER = ["Ben", "Sevgilim"]   # ikinizin ismi
-NTFY = ""                       # telefon bildirimi için gizli bir kelime yaz (örn: "bizim-3gun-x7k2q9"), boşsa kapalı
+ISIMLER = ["Ben", "Sevgilim"]   # İkinizin ismi
+NTFY = ""                       # Telefon bildirimi için gizli bir kelime yaz (örn: "bizim-3gun-x7k2q9"), boşsa kapalı
+PIN = ""                        # İsteğe bağlı giriş şifresi (örn: "1402"), boşsa şifresiz açılır
 # ============================================================
 
 st.set_page_config(page_title="3 Gün", page_icon="🌈", layout="centered")
 
-st.markdown(
-    """
-    <style>
-        .stApp {
-            background: linear-gradient(135deg, #ffecd2 0%, #fcb69f 35%, #a1c4fd 75%, #c2e9fb 100%);
-            background-attachment: fixed;
-        }
-        div[data-testid="stForm"] {
-            background: rgba(255, 255, 255, 0.72);
-            backdrop-filter: blur(8px);
-            padding: 18px;
-            border-radius: 18px;
-            border: 2px solid rgba(255, 255, 255, 0.9);
-            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.08);
-        }
-        div.stButton > button, div[data-testid="stFormSubmitButton"] > button {
-            background: linear-gradient(90deg, #ff5e62 0%, #ff9966 33%, #8e54e9 66%, #4776e6 100%);
-            color: #ffffff;
-            font-weight: 700;
-            border: none;
-            border-radius: 12px;
-            padding: 10px 16px;
-            box-shadow: 0 6px 16px rgba(142, 84, 233, 0.25);
-            transition: transform 0.15s ease, box-shadow 0.15s ease;
-        }
-        div.stButton > button:hover, div[data-testid="stFormSubmitButton"] > button:hover {
-            transform: translateY(-1px);
-            box-shadow: 0 8px 20px rgba(255, 94, 98, 0.35);
-            color: #ffffff;
-        }
-        div[data-testid="stImage"] img {
-            border-radius: 14px;
-            border: 3px solid #ffffff;
-            box-shadow: 0 8px 20px rgba(0, 0, 0, 0.12);
-        }
-    </style>
-    """,
-    unsafe_allow_html=True,
-)
-
-# Klasör ve zaman dosyası ESKİSİYLE AYNI: sayaç kaldığı yerden devam eder
+# Klasör ve dosya yolları (eski verilerle tam uyumlu)
 KLASOR_ADI = "ani_fotograflari"
+SARKI_KLASORU = os.path.join(KLASOR_ADI, "sarkilar")
+SOHBET_FOTO_KLASORU = os.path.join(KLASOR_ADI, "sohbet_fotolari")
 ZAMAN_DOSYASI = os.path.join(KLASOR_ADI, "baslangic_zamani.txt")
 VERI = os.path.join(KLASOR_ADI, "veri.json")
-SARKI = os.path.join(KLASOR_ADI, "sarki.mp3")
+ESKI_SARKI = os.path.join(KLASOR_ADI, "sarki.mp3")
+LOCK_DOSYASI = os.path.join(KLASOR_ADI, "veri.lock")
+
 os.makedirs(KLASOR_ADI, exist_ok=True)
+os.makedirs(SARKI_KLASORU, exist_ok=True)
+os.makedirs(SOHBET_FOTO_KLASORU, exist_ok=True)
 
 
+# --- PIN KORUMASI ---
+if PIN:
+    if not st.session_state.get("giris_yapildi"):
+        st.markdown("## 🔒 Özel Alan")
+        girilen = st.text_input("PIN Kodu", type="password", placeholder="Şifreyi girin...")
+        if st.button("Giriş Yap", use_container_width=True):
+            if girilen == PIN:
+                st.session_state.giris_yapildi = True
+                st.rerun()
+            else:
+                st.error("Hatalı PIN!")
+        st.stop()
+
+
+# --- YARDIMCI FONKSİYONLAR ---
 def baslangic_zamani_al():
     if os.path.exists(ZAMAN_DOSYASI):
         with open(ZAMAN_DOSYASI, "r", encoding="utf-8") as f:
@@ -74,35 +59,65 @@ def baslangic_zamani_al():
     return ilk_baslangic
 
 
+def baslangic_zamani_kaydet(yeni_dt: datetime):
+    with open(ZAMAN_DOSYASI, "w", encoding="utf-8") as f:
+        f.write(yeni_dt.isoformat())
+
+
 def yukle():
     try:
         with open(VERI, "r", encoding="utf-8") as f:
             v = json.load(f)
     except Exception:
         v = {}
-    for k, d in {"mesaj": [], "gunluk": [], "kapsul": [], "liste": [], "gunler": [], "foto": {}}.items():
+    varsayilanlar = {
+        "mesaj": [],
+        "sabitle": None,
+        "goruldu": {},
+        "gunluk": [],
+        "kapsul": [],
+        "liste": [],
+        "gunler": [],
+        "foto": {},
+        "sarkilar": [],
+    }
+    for k, d in varsayilanlar.items():
         v.setdefault(k, d)
     return v
 
 
 def kaydet(v):
-    with open(VERI, "w", encoding="utf-8") as f:
-        json.dump(v, f, ensure_ascii=False, indent=1)
+    # Eşzamanlı yazma koruması (basit dosya kilidi + atomic replace)
+    bekleme = 0
+    while os.path.exists(LOCK_DOSYASI) and bekleme < 20:
+        time.sleep(0.05)
+        bekleme += 1
+    try:
+        with open(LOCK_DOSYASI, "w") as lf:
+            lf.write("1")
+        gecici = VERI + ".tmp"
+        with open(gecici, "w", encoding="utf-8") as f:
+            json.dump(v, f, ensure_ascii=False, indent=1)
+        os.replace(gecici, VERI)
+    finally:
+        if os.path.exists(LOCK_DOSYASI):
+            try:
+                os.remove(LOCK_DOSYASI)
+            except Exception:
+                pass
 
 
-def bildir(alici, metin, gonderen):
-    # ntfy.sh ile telefona anlık bildirim (NTFY boşsa çalışmaz)
+def bildir(alici, metin, gonderen, baslik="Yeni Aktivite 💌"):
     if not NTFY:
         return
     try:
-        urllib.request.urlopen(
-            urllib.request.Request(
-                f"https://ntfy.sh/{NTFY}-{ISIMLER.index(alici)}",
-                data=f"{gonderen}: {metin}".encode("utf-8"),
-                headers={"Title": "Yeni mesaj"},
-            ),
-            timeout=4,
+        alici_idx = ISIMLER.index(alici) if alici in ISIMLER else 0
+        req = urllib.request.Request(
+            f"https://ntfy.sh/{NTFY}-{alici_idx}",
+            data=f"{gonderen}: {metin}".encode("utf-8"),
+            headers={"Title": baslik.encode("utf-8")},
         )
+        urllib.request.urlopen(req, timeout=4)
     except Exception:
         pass
 
@@ -114,10 +129,116 @@ def foto_tarihi(ad):
         return date.today()
 
 
+def yedek_zip_olustur():
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        for kok, _, dosyalar in os.walk(KLASOR_ADI):
+            for dosya in dosyalar:
+                if dosya.endswith(".lock") or dosya.endswith(".tmp"):
+                    continue
+                tam_yol = os.path.join(kok, dosya)
+                arsiv_yolu = os.path.relpath(tam_yol, KLASOR_ADI)
+                zf.write(tam_yol, arsiv_yolu)
+    buf.seek(0)
+    return buf.getvalue()
+
+
 baslangic_dt = baslangic_zamani_al()
 baslangic_ms = int(baslangic_dt.timestamp() * 1000)
 
-# --- EN ÜSTTE RENGARENK KOCAMAN GÜN SAYACI (DEĞİŞMEDİ) ---
+# --- KULLANICI SEÇİMİ ---
+_ilk = st.query_params.get("kim", ISIMLER[0])
+kim = st.radio(
+    "Sen kimsin?",
+    ISIMLER,
+    index=ISIMLER.index(_ilk) if _ilk in ISIMLER else 0,
+    horizontal=True,
+    key="kim",
+)
+diger = [i for i in ISIMLER if i != kim][0]
+
+# --- TEMALAR (GECE MODU DAHİL) ---
+TEMALAR = {
+    "pembe": ("💗 Pembe Kalpler", "linear-gradient(135deg, #ffdde1 0%, #ee9ca7 55%, #ffc3d0 100%)", ["💗", "💖", "💕", "🩷"], False),
+    "mor": ("💜 Mor Rüya", "linear-gradient(135deg, #e0c3fc 0%, #b8a7f5 50%, #8ec5fc 100%)", ["💜", "💙", "🤍", "💞"], False),
+    "kirmizi": ("❤️ Kırmızı Aşk", "linear-gradient(135deg, #ff9a9e 0%, #fad0c4 50%, #fbc2eb 100%)", ["❤️", "💘", "💝", "🌹"], False),
+    "gokkusagi": ("🌈 Gökkuşağı", "linear-gradient(135deg, #ffecd2 0%, #fcb69f 35%, #a1c4fd 75%, #c2e9fb 100%)", [], False),
+    "gece": ("🌙 Gece Modu", "linear-gradient(135deg, #141e30 0%, #243b55 100%)", ["✨", "🌙", "💫", "💜"], True),
+}
+_t = st.query_params.get("tema", "pembe")
+tema = st.selectbox(
+    "Tema",
+    list(TEMALAR),
+    index=list(TEMALAR).index(_t) if _t in TEMALAR else 0,
+    format_func=lambda k: TEMALAR[k][0],
+    key="tema",
+)
+st.query_params["tema"] = tema
+_, bg, kalpler, karanlik = TEMALAR[tema]
+
+form_bg = "rgba(25, 32, 48, 0.82)" if karanlik else "rgba(255, 255, 255, 0.72)"
+metin_renk = "#f1f5f9" if karanlik else "#1e293b"
+
+spans = ""
+if kalpler:
+    rnd = random.Random(7)
+    spans = "".join(
+        f'<span style="left:{rnd.randint(0, 95)}%;font-size:{rnd.randint(18, 42)}px;'
+        f'animation-duration:{rnd.randint(12, 26)}s;animation-delay:-{rnd.randint(0, 25)}s">'
+        f'{rnd.choice(kalpler)}</span>'
+        for _ in range(22)
+    )
+
+st.markdown(
+    f"""
+    <style>
+        .stApp {{
+            background: {bg};
+            background-attachment: fixed;
+            color: {metin_renk};
+        }}
+        div[data-testid="stForm"] {{
+            background: {form_bg};
+            backdrop-filter: blur(8px);
+            padding: 18px;
+            border-radius: 18px;
+            border: 2px solid rgba(255, 255, 255, 0.25);
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.12);
+        }}
+        div.stButton > button, div[data-testid="stFormSubmitButton"] > button {{
+            background: linear-gradient(90deg, #ff5e62 0%, #ff9966 33%, #8e54e9 66%, #4776e6 100%);
+            color: #ffffff;
+            font-weight: 700;
+            border: none;
+            border-radius: 12px;
+            padding: 8px 14px;
+            box-shadow: 0 6px 16px rgba(142, 84, 233, 0.25);
+            transition: transform 0.15s ease, box-shadow 0.15s ease;
+        }}
+        div.stButton > button:hover, div[data-testid="stFormSubmitButton"] > button:hover {{
+            transform: translateY(-1px);
+            box-shadow: 0 8px 20px rgba(255, 94, 98, 0.35);
+            color: #ffffff;
+        }}
+        div[data-testid="stImage"] img {{
+            border-radius: 14px;
+            border: 3px solid rgba(255, 255, 255, 0.85);
+            box-shadow: 0 8px 20px rgba(0, 0, 0, 0.15);
+        }}
+        .kalp-yagmuru {{ position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 0; }}
+        .kalp-yagmuru span {{ position: absolute; bottom: -60px; opacity: 0.55; animation: kalpUc linear infinite; }}
+        @keyframes kalpUc {{
+            0% {{ transform: translateY(0) rotate(-10deg); }}
+            50% {{ transform: translateY(-55vh) rotate(12deg); }}
+            100% {{ transform: translateY(-115vh) rotate(-10deg); }}
+        }}
+    </style>
+    <div class="kalp-yagmuru">{spans}</div>
+    """,
+    unsafe_allow_html=True,
+)
+
+# --- EN ÜSTTE RENGARENK KOCAMAN GÜN SAYACI ---
 sayac_html = f"""
 <div style="
     font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
@@ -131,7 +252,7 @@ sayac_html = f"""
     box-shadow: 0 14px 30px rgba(0, 0, 0, 0.15);
 ">
     <div style="
-        background: rgba(255, 255, 255, 0.88);
+        background: rgba(255, 255, 255, 0.90);
         border-radius: 18px;
         padding: 18px 12px;
     ">
@@ -157,7 +278,6 @@ sayac_html = f"""
         </div>
     </div>
 </div>
-
 <style>
 @keyframes renkAkisi {{
     0% {{ background-position: 0% 50%; }}
@@ -165,38 +285,31 @@ sayac_html = f"""
     100% {{ background-position: 0% 50%; }}
 }}
 </style>
-
 <script>
 const startMs = {baslangic_ms};
-
-function ikiBasamak(n) {{
-    return String(n).padStart(2, "0");
-}}
-
+function ikiBasamak(n) {{ return String(n).padStart(2, "0"); }}
 function sayaciGuncelle() {{
     const farkSn = Math.max(0, Math.floor((Date.now() - startMs) / 1000));
-
     const gun = Math.floor(farkSn / 86400);
     const saat = Math.floor((farkSn % 86400) / 3600);
     const dakika = Math.floor((farkSn % 3600) / 60);
     const saniye = farkSn % 60;
-
     document.getElementById("gun_sayisi").textContent = gun.toLocaleString("tr-TR");
     document.getElementById("alt_zaman").textContent =
         `${{ikiBasamak(saat)}}:${{ikiBasamak(dakika)}}:${{ikiBasamak(saniye)}}`;
 }}
-
 sayaciGuncelle();
 setInterval(sayaciGuncelle, 1000);
 </script>
 """
-
 components.html(sayac_html, height=185)
 
-# --- ROZETLER + RASTGELE ANI ---
+# --- ROZETLER + BUGÜNÜN ANISI ---
 gun = (datetime.now() - baslangic_dt).days
-ROZET = [(7, "1 Hafta"), (30, "1 Ay"), (50, "50 Gün"), (100, "100 Gün"), (182, "6 Ay"),
-         (365, "1 Yıl"), (500, "500 Gün"), (730, "2 Yıl"), (1000, "1000 Gün")]
+ROZET = [
+    (7, "1 Hafta"), (30, "1 Ay"), (50, "50 Gün"), (100, "100 Gün"),
+    (182, "6 Ay"), (365, "1 Yıl"), (500, "500 Gün"), (730, "2 Yıl"), (1000, "1000 Gün")
+]
 kazanilan = [a for g, a in ROZET if gun >= g]
 sonraki = next((r for r in ROZET if r[0] > gun), None)
 if kazanilan:
@@ -209,8 +322,10 @@ if gun in dict(ROZET) and not st.session_state.get("kutlandi"):
     st.success(f"🎉 {dict(ROZET)[gun]} oldu, tebrikler!")
 
 veri = yukle()
-resimler = [f for f in sorted(os.listdir(KLASOR_ADI), reverse=True)
-            if f.lower().endswith((".jpg", ".jpeg", ".png", ".webp"))]
+resimler = [
+    f for f in sorted(os.listdir(KLASOR_ADI), reverse=True)
+    if f.lower().endswith((".jpg", ".jpeg", ".png", ".webp"))
+]
 
 adaylar = [("foto", f) for f in resimler] + [("not", g) for g in veri["gunluk"]]
 if adaylar:
@@ -220,129 +335,259 @@ if adaylar:
             st.image(os.path.join(KLASOR_ADI, x), use_container_width=True)
             st.caption(f"{(date.today() - foto_tarihi(x)).days} gün önce")
         else:
-            st.write(x["metin"])
+            st.write(f"{x.get('mod', '')} {x['metin']}")
             st.caption(f"{x['kim']} · {x['tarih']}")
-
-# Giriş yok; mesajlarda kimin yazdığı bilinsin diye küçük bir seçici var
-# İpucu: adresin sonuna ?kim=Sevgilim ekleyip yer imine kaydedersen otomatik seçilir
-_ilk = st.query_params.get("kim", ISIMLER[0])
-kim = st.radio("Sen kimsin?", ISIMLER, index=ISIMLER.index(_ilk) if _ilk in ISIMLER else 0,
-               horizontal=True, key="kim")
-diger = [i for i in ISIMLER if i != kim][0]
-
-# --- KALPLİ TEMALAR (arka plan + yukarı süzülen kalpler) ---
-TEMALAR = {
-    "pembe": ("💗 Pembe Kalpler", "linear-gradient(135deg, #ffdde1 0%, #ee9ca7 55%, #ffc3d0 100%)", ["💗", "💖", "💕", "🩷"]),
-    "mor": ("💜 Mor Rüya", "linear-gradient(135deg, #e0c3fc 0%, #b8a7f5 50%, #8ec5fc 100%)", ["💜", "💙", "🤍", "💞"]),
-    "kirmizi": ("❤️ Kırmızı Aşk", "linear-gradient(135deg, #ff9a9e 0%, #fad0c4 50%, #fbc2eb 100%)", ["❤️", "💘", "💝", "🌹"]),
-    "gokkusagi": ("🌈 Gökkuşağı (eski)", None, []),
-}
-_t = st.query_params.get("tema", "pembe")
-tema = st.selectbox("Tema", list(TEMALAR), index=list(TEMALAR).index(_t) if _t in TEMALAR else 0,
-                    format_func=lambda k: TEMALAR[k][0], key="tema")
-st.query_params["tema"] = tema  # sayfa yenilenince seçim kaybolmasın
-_, bg, kalpler = TEMALAR[tema]
-if bg:
-    rnd = random.Random(7)
-    spans = "".join(
-        f'<span style="left:{rnd.randint(0, 95)}%;font-size:{rnd.randint(18, 42)}px;'
-        f'animation-duration:{rnd.randint(12, 26)}s;animation-delay:-{rnd.randint(0, 25)}s">'
-        f'{rnd.choice(kalpler)}</span>'
-        for _ in range(22)
-    )
-    st.markdown(
-        f"""
-        <style>
-            .stApp {{ background: {bg}; background-attachment: fixed; }}
-            .kalp-yagmuru {{ position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 0; }}
-            .kalp-yagmuru span {{ position: absolute; bottom: -60px; opacity: 0.55; animation: kalpUc linear infinite; }}
-            @keyframes kalpUc {{
-                0% {{ transform: translateY(0) rotate(-10deg); }}
-                50% {{ transform: translateY(-55vh) rotate(12deg); }}
-                100% {{ transform: translateY(-115vh) rotate(-10deg); }}
-            }}
-        </style>
-        <div class="kalp-yagmuru">{spans}</div>
-        """,
-        unsafe_allow_html=True,
-    )
 
 sek = st.tabs(["💌 Mesajlar", "📸 Fotoğraflar", "📖 Günlük", "⏳ Özel"])
 
 
-# --- MESAJLAR (5 saniyede bir kendini yeniler, yeni mesajda bildirim) ---
+# ============================================================
+# 1. MESAJLAR SEKMESİ (Tepki, Sabitleme, Silme, Görüldü, Foto)
+# ============================================================
 @st.fragment(run_every=5)
 def mesajlar():
     v = yukle()
     m = v["mesaj"]
+
+    # Görüldü güncellemesi
+    if m and v["goruldu"].get(kim) != len(m):
+        v["goruldu"][kim] = len(m)
+        kaydet(v)
+
+    # Toast bildirimi
     son = st.session_state.setdefault("son", len(m))
     for x in m[son:]:
         if x["kim"] != kim:
-            st.toast(f"💌 {x['kim']}: {x['metin']}")
+            st.toast(f"💌 {x['kim']}: {x.get('metin') or '📷 Fotoğraf gönderdi'}")
     st.session_state.son = len(m)
-    for x in m[-50:]:
+
+    # Sabitlenmiş not
+    if v.get("sabitle"):
+        sb = v["sabitle"]
+        c_pin1, c_pin2 = st.columns([6, 1])
+        c_pin1.info(f"📌 **Sabit Not ({sb['kim']}):** {sb['metin']}")
+        if c_pin2.button("✖", key="pin_kaldir", help="Sabitlemeyi kaldır"):
+            v["sabitle"] = None
+            kaydet(v)
+            st.rerun(scope="fragment")
+
+    # Son 40 mesajı göster
+    baslangic_idx = max(0, len(m) - 40)
+    for idx in range(baslangic_idx, len(m)):
+        x = m[idx]
         benim = x["kim"] == kim
         with st.chat_message("user" if benim else "assistant", avatar="🧡" if benim else "💙"):
             st.caption(f"{x['kim']} · {x['zaman']}")
-            st.write(x["metin"])
+            if x.get("metin"):
+                st.write(x["metin"])
+            if x.get("foto"):
+                fyol = os.path.join(SOHBET_FOTO_KLASORU, x["foto"])
+                if os.path.exists(fyol):
+                    st.image(fyol, width=260)
+
+            # Mevcut tepkiler
+            tepkiler = x.get("tepkiler", {})
+            if tepkiler:
+                st.caption("Tepkiler: " + "  ".join(f"{k}: {emo}" for k, emo in tepkiler.items()))
+
+            # Tepki, Sabitle ve Sil butonları
+            aksiyonlar = st.columns([1, 1, 1, 1, 1, 1, 1])
+            for e_i, emo in enumerate(["❤️", "😂", "🥰", "🥺", "🔥"]):
+                if aksiyonlar[e_i].button(emo, key=f"t_{idx}_{emo}"):
+                    v = yukle()
+                    if idx < len(v["mesaj"]):
+                        tp = v["mesaj"][idx].setdefault("tepkiler", {})
+                        if tp.get(kim) == emo:
+                            tp.pop(kim, None)
+                        else:
+                            tp[kim] = emo
+                            bildir(diger, f"mesajına {emo} tepkisi bıraktı", kim, "Yeni Tepki 💖")
+                        kaydet(v)
+                        st.rerun(scope="fragment")
+
+            if aksiyonlar[5].button("📌", key=f"pin_{idx}", help="Üste sabitle"):
+                v = yukle()
+                v["sabitle"] = {"kim": x["kim"], "metin": x.get("metin") or "📷 Fotoğraf"}
+                kaydet(v)
+                bildir(diger, f"bir mesajı sabitledi: {v['sabitle']['metin']}", kim, "Sabit Mesaj 📌")
+                st.rerun(scope="fragment")
+
+            if benim and aksiyonlar[6].button("🗑️", key=f"msil_{idx}", help="Mesajı sil"):
+                v = yukle()
+                if idx < len(v["mesaj"]):
+                    silinen = v["mesaj"].pop(idx)
+                    if silinen.get("foto"):
+                        sf_yol = os.path.join(SOHBET_FOTO_KLASORU, silinen["foto"])
+                        if os.path.exists(sf_yol):
+                            os.remove(sf_yol)
+                    kaydet(v)
+                    st.rerun(scope="fragment")
+
+    # Görüldü bilgisi
+    if m and m[-1]["kim"] == kim:
+        diger_gor = v["goruldu"].get(diger, 0)
+        if diger_gor >= len(m):
+            st.caption(f"✓✓ {diger} gördü")
+        else:
+            st.caption(f"✓ {diger} henüz görmedi")
+
+    # Yeni mesaj + sohbet içi fotoğraf gönderme formu
     with st.form("msj", clear_on_submit=True):
         t = st.text_input("Mesaj yaz", label_visibility="collapsed", placeholder="Mesaj yaz...")
-        if st.form_submit_button("Gönder", use_container_width=True) and t.strip():
-            v = yukle()
-            v["mesaj"].append({"kim": kim, "metin": t.strip(), "zaman": datetime.now().strftime("%d.%m %H:%M")})
-            kaydet(v)
-            bildir(diger, t.strip(), kim)
-            st.session_state.son = len(v["mesaj"])
-            st.rerun(scope="fragment")
+        sohbet_foto = st.file_uploader("📷 Sohbete fotoğraf ekle (isteğe bağlı)", type=["jpg", "jpeg", "png", "webp"])
+        if st.form_submit_button("Gönder", use_container_width=True):
+            if t.strip() or sohbet_foto is not None:
+                v = yukle()
+                kayitli_foto = None
+                if sohbet_foto is not None:
+                    img = Image.open(sohbet_foto).convert("RGB")
+                    kayitli_foto = f"chat_{datetime.now().strftime('%Y%m%d_%H%M%S_%f')}.jpg"
+                    img.save(os.path.join(SOHBET_FOTO_KLASORU, kayitli_foto), format="JPEG", quality=85)
+                v["mesaj"].append({
+                    "kim": kim,
+                    "metin": t.strip(),
+                    "foto": kayitli_foto,
+                    "zaman": datetime.now().strftime("%d.%m %H:%M"),
+                    "tepkiler": {},
+                })
+                v["goruldu"][kim] = len(v["mesaj"])
+                kaydet(v)
+                bildirim_metni = t.strip() if t.strip() else "📷 Sana bir fotoğraf gönderdi!"
+                bildir(diger, bildirim_metni, kim, "Yeni Mesaj 💌")
+                st.session_state.son = len(v["mesaj"])
+                st.rerun(scope="fragment")
 
 
 with sek[0]:
     mesajlar()
 
-# --- FOTOĞRAFLAR ---
+
+# ============================================================
+# 2. FOTOĞRAFLAR SEKMESİ (Etiket, Yorum, Slayt, Silme Onayı)
+# ============================================================
 with sek[1]:
+    ETIKETLER = ["Genel", "Gezi & Tatil", "Yemek", "Özel Gün", "Selfie", "Komik"]
     with st.form("foto_yukleme", clear_on_submit=True):
         dosya = st.file_uploader("Fotoğraf yükle", type=["jpg", "jpeg", "png", "webp"])
-        baslik = st.text_input("Başlık (isteğe bağlı)")
+        c_f1, c_f2 = st.columns([2, 1])
+        baslik = c_f1.text_input("Başlık / Anı notu (isteğe bağlı)")
+        etiket = c_f2.selectbox("Kategori", ETIKETLER)
         ekle = st.form_submit_button("Yükle", use_container_width=True)
         if ekle and dosya is not None:
             img = Image.open(dosya).convert("RGB")
             dosya_adi = f"{datetime.now().strftime('%Y%m%d_%H%M%S_%f')}.jpg"
             img.save(os.path.join(KLASOR_ADI, dosya_adi), format="JPEG", quality=90)
-            veri["foto"][dosya_adi] = {"baslik": baslik.strip(), "fav": False}
+            veri["foto"][dosya_adi] = {
+                "baslik": baslik.strip(),
+                "etiket": etiket,
+                "fav": False,
+                "yorumlar": [],
+            }
             kaydet(veri)
+            bildir(diger, f"albüme yeni fotoğraf yükledi ({etiket}): {baslik.strip() or 'Başlıksız'}", kim, "Yeni Fotoğraf 📸")
             st.rerun()
 
-    sadece_fav = st.toggle("❤️ Sadece favoriler")
-    gosterilecek = [f for f in resimler if not sadece_fav or veri["foto"].get(f, {}).get("fav")]
-    sutunlar = st.columns(2)
-    for idx, dosya_adi in enumerate(gosterilecek):
-        yol = os.path.join(KLASOR_ADI, dosya_adi)
-        meta = veri["foto"].get(dosya_adi, {"baslik": "", "fav": False})
-        with sutunlar[idx % 2]:
-            st.image(yol, use_container_width=True)
-            st.caption(f"{meta['baslik']} · {foto_tarihi(dosya_adi).strftime('%d.%m.%Y')}".strip(" ·"))
-            b1, b2 = st.columns(2)
-            if b1.button("❤️" if meta["fav"] else "🤍", key=f"fav_{dosya_adi}"):
-                veri["foto"][dosya_adi] = {**meta, "fav": not meta["fav"]}
-                kaydet(veri)
-                st.rerun()
-            if b2.button("Sil", key=f"sil_{dosya_adi}"):
-                os.remove(yol)
-                veri["foto"].pop(dosya_adi, None)
-                kaydet(veri)
-                st.rerun()
+    # Filtreler ve Slayt Modu
+    f1, f2, f3 = st.columns([1.2, 1.5, 1.3])
+    sadece_fav = f1.toggle("❤️ Favoriler")
+    secili_etiket = f2.selectbox("Kategori Filtresi", ["Tümü"] + ETIKETLER, label_visibility="collapsed")
+    slayt_modu = f3.toggle("🎞️ Slayt Modu")
 
-# --- GÜNLÜK + ZAMAN KAPSÜLÜ ---
+    gosterilecek = []
+    for f in resimler:
+        meta = veri["foto"].get(f, {"baslik": "", "fav": False, "etiket": "Genel", "yorumlar": []})
+        if sadece_fav and not meta.get("fav"):
+            continue
+        if secili_etiket != "Tümü" and meta.get("etiket", "Genel") != secili_etiket:
+            continue
+        gosterilecek.append(f)
+
+    if slayt_modu and gosterilecek:
+        slayt_idx = st.slider("Fotoğraf Gezgini", 1, len(gosterilecek), 1) - 1
+        dosya_adi = gosterilecek[slayt_idx]
+        meta = veri["foto"].get(dosya_adi, {"baslik": "", "fav": False, "etiket": "Genel", "yorumlar": []})
+        st.image(os.path.join(KLASOR_ADI, dosya_adi), use_container_width=True)
+        st.markdown(f"**{meta.get('baslik') or 'Anı'}** · `{meta.get('etiket', 'Genel')}` · {foto_tarihi(dosya_adi).strftime('%d.%m.%Y')}")
+        for yrm in meta.get("yorumlar", []):
+            st.caption(f"💬 **{yrm['kim']}**: {yrm['metin']}")
+    else:
+        sutunlar = st.columns(2)
+        for idx, dosya_adi in enumerate(gosterilecek):
+            yol = os.path.join(KLASOR_ADI, dosya_adi)
+            meta = veri["foto"].get(dosya_adi, {"baslik": "", "fav": False, "etiket": "Genel", "yorumlar": []})
+            with sutunlar[idx % 2]:
+                st.image(yol, use_container_width=True)
+                st.caption(
+                    f"[{meta.get('etiket', 'Genel')}] {meta.get('baslik', '')} · {foto_tarihi(dosya_adi).strftime('%d.%m.%Y')}".strip(" ·")
+                )
+                for yrm in meta.get("yorumlar", []):
+                    st.caption(f"💬 **{yrm['kim']}:** {yrm['metin']}")
+
+                # Yorum ekleme alanı
+                with st.expander("💬 Not / Yorum yaz"):
+                    yeni_yorum = st.text_input("Yorumun", key=f"yrm_in_{dosya_adi}", label_visibility="collapsed", placeholder="Bu fotoğrafa not düş...")
+                    if st.button("Ekle", key=f"yrm_btn_{dosya_adi}") and yeni_yorum.strip():
+                        v = yukle()
+                        m_guncel = v["foto"].setdefault(dosya_adi, meta)
+                        m_guncel.setdefault("yorumlar", []).append({"kim": kim, "metin": yeni_yorum.strip()})
+                        kaydet(v)
+                        bildir(diger, f"bir fotoğrafa yorum yazdı: {yeni_yorum.strip()}", kim, "Fotoğraf Yorumu 💬")
+                        st.rerun()
+
+                b1, b2 = st.columns(2)
+                if b1.button("❤️" if meta.get("fav") else "🤍", key=f"fav_{dosya_adi}"):
+                    veri["foto"][dosya_adi] = {**meta, "fav": not meta.get("fav")}
+                    kaydet(veri)
+                    if veri["foto"][dosya_adi]["fav"]:
+                        bildir(diger, "bir fotoğrafı favorilere ekledi ❤️", kim, "Favori Fotoğraf ❤️")
+                    st.rerun()
+
+                # Silme onayı
+                onay_key = f"sil_onay_{dosya_adi}"
+                if not st.session_state.get(onay_key):
+                    if b2.button("Sil", key=f"sil_{dosya_adi}"):
+                        st.session_state[onay_key] = True
+                        st.rerun()
+                else:
+                    if b2.button("⚠️ Emin misin?", key=f"sil_kesin_{dosya_adi}"):
+                        if os.path.exists(yol):
+                            os.remove(yol)
+                        veri["foto"].pop(dosya_adi, None)
+                        kaydet(veri)
+                        st.session_state[onay_key] = False
+                        st.rerun()
+
+
+# ============================================================
+# 3. GÜNLÜK & ZAMAN KAPSÜLÜ (Ruh Hali, Arama, Kutlama)
+# ============================================================
 with sek[2]:
+    MODLAR = ["😊 Mutlu", "🥰 Aşık", "🥳 Heyecanlı", "😴 Yorgun", "🥺 Özlemiş", "🌧️ Hüzünlü"]
     with st.form("gunluk_form", clear_on_submit=True):
+        mod = st.selectbox("Bugünkü ruh halin", MODLAR)
         metin = st.text_area("Bugün ne oldu? Anı defterine yaz")
         if st.form_submit_button("Kaydet", use_container_width=True) and metin.strip():
-            veri["gunluk"].append({"kim": kim, "metin": metin.strip(), "tarih": date.today().strftime("%d.%m.%Y")})
+            veri["gunluk"].append({
+                "kim": kim,
+                "mod": mod,
+                "metin": metin.strip(),
+                "tarih": date.today().strftime("%d.%m.%Y"),
+            })
             kaydet(veri)
+            bildir(diger, f"günlüğe yeni bir anı yazdı ({mod}): {metin.strip()[:60]}...", kim, "Yeni Günlük 📖")
             st.rerun()
+
+    # Arama & Kişi Filtresi
+    g_col1, g_col2 = st.columns([2, 1])
+    arama = g_col1.text_input("🔍 Günlükte ara", placeholder="Kelime ara...")
+    kisi_filtre = g_col2.selectbox("Yazan", ["Tümü"] + ISIMLER)
+
     for g in reversed(veri["gunluk"]):
-        st.markdown(f"**{g['kim']}** · {g['tarih']}\n\n{g['metin']}")
+        if kisi_filtre != "Tümü" and g["kim"] != kisi_filtre:
+            continue
+        if arama.strip() and arama.strip().lower() not in g["metin"].lower():
+            continue
+        st.markdown(f"**{g['kim']}** · {g.get('mod', '')} · {g['tarih']}\n\n{g['metin']}")
         st.divider()
 
     st.subheader("🔒 Zaman kapsülü")
@@ -350,54 +595,147 @@ with sek[2]:
         kt = st.text_area("Gelecekteki bize not")
         ac = st.date_input("Şu tarihte açılsın", min_value=date.today() + timedelta(days=1))
         if st.form_submit_button("Kapsülü kilitle", use_container_width=True) and kt.strip():
-            veri["kapsul"].append({"kim": kim, "metin": kt.strip(), "ac": ac.isoformat()})
+            veri["kapsul"].append({
+                "kim": kim,
+                "metin": kt.strip(),
+                "ac": ac.isoformat(),
+                "olusturma": date.today().strftime("%d.%m.%Y"),
+            })
             kaydet(veri)
+            bildir(diger, f"{ac.strftime('%d.%m.%Y')} tarihinde açılacak bir zaman kapsülü kilitledi! 🔒", kim, "Zaman Kapsülü 🔒")
             st.rerun()
-    for k in veri["kapsul"]:
+
+    for idx_k, k in enumerate(veri["kapsul"]):
         kalan = (date.fromisoformat(k["ac"]) - date.today()).days
         if kalan > 0:
-            st.info(f"🔒 {k['kim']} bir kapsül bıraktı, {kalan} gün sonra açılır")
+            st.info(f"🔒 **{k['kim']}** ({k.get('olusturma', '')}) bir kapsül bıraktı — **{kalan} gün** sonra açılacak.")
         else:
-            st.success(f"💌 {k['kim']} ({k['ac']}): {k['metin']}")
+            if not st.session_state.get(f"kapsul_kutlandi_{idx_k}"):
+                st.session_state[f"kapsul_kutlandi_{idx_k}"] = True
+                st.balloons()
+            st.success(f"🎉 **Kapsül Açıldı!** — {k['kim']} ({k['ac']}):\n\n{k['metin']}")
 
-# --- ÖZEL: GERİ SAYIM, ŞARKI, ORTAK LİSTE ---
+
+# ============================================================
+# 4. ÖZEL SEKMESİ (Tekrarlı Günler, Çalma Listesi, Kategorili Liste, Ayarlar)
+# ============================================================
 with sek[3]:
+    # --- ÖZEL GÜNLER (YILLIK TEKRAR SEÇENEKLİ) ---
     st.subheader("⏳ Özel günler")
     with st.form("gun_form", clear_on_submit=True):
-        ad = st.text_input("Ne için? (yıldönümü, tatil...)")
-        tr = st.date_input("Tarih", min_value=date.today())
+        c_g1, c_g2 = st.columns([2, 1])
+        ad = c_g1.text_input("Ne için? (yıldönümü, doğum günü, tatil...)")
+        tr = c_g2.date_input("Tarih")
+        yillik = st.checkbox("Her yıl tekrarla (Yıldönümü / Doğum günü)")
         if st.form_submit_button("Ekle", use_container_width=True) and ad.strip():
-            veri["gunler"].append({"ad": ad.strip(), "tarih": tr.isoformat()})
+            veri["gunler"].append({"ad": ad.strip(), "tarih": tr.isoformat(), "yillik": yillik})
             kaydet(veri)
+            bildir(diger, f"yeni özel gün ekledi: {ad.strip()} ({tr.strftime('%d.%m.%Y')})", kim, "Yeni Özel Gün ⏳")
             st.rerun()
+
+    bugun = date.today()
     for i, g in enumerate(veri["gunler"]):
-        kalan = (date.fromisoformat(g["tarih"]) - date.today()).days
+        hedef = date.fromisoformat(g["tarih"])
+        if g.get("yillik"):
+            hedef = hedef.replace(year=bugun.year)
+            if hedef < bugun:
+                hedef = hedef.replace(year=bugun.year + 1)
+        kalan = (hedef - bugun).days
         c1, c2 = st.columns([5, 1])
-        c1.write(f"**{g['ad']}**: " + ("bugün! 🎉" if kalan == 0 else f"{kalan} gün kaldı" if kalan > 0 else "geçti"))
+        tekrar_etiket = " 🔁" if g.get("yillik") else ""
+        durum = "bugün! 🎉" if kalan == 0 else f"{kalan} gün kaldı" if kalan > 0 else "geçti"
+        c1.write(f"**{g['ad']}**{tekrar_etiket}: {durum}")
         if c2.button("✖", key=f"gsil_{i}"):
             veri["gunler"].pop(i)
             kaydet(veri)
             st.rerun()
 
-    st.subheader("🎵 Bizim şarkımız")
-    if os.path.exists(SARKI):
-        st.audio(SARKI)
-    mp3 = st.file_uploader("Şarkı yükle / değiştir (mp3)", type=["mp3"])
-    if mp3 is not None and st.button("Şarkıyı kaydet"):
-        with open(SARKI, "wb") as f:
-            f.write(mp3.getbuffer())
-        st.rerun()
+    # --- ÇALMA LİSTESİ (ÇOKLU ŞARKI + NOT) ---
+    st.subheader("🎵 Bizim şarkılarımız")
+    # Eski tekli sarki.mp3 varsa listeye aktar
+    if os.path.exists(ESKI_SARKI) and not veri["sarkilar"]:
+        yeni_yol = os.path.join(SARKI_KLASORU, "bizim_sarkimiz.mp3")
+        os.replace(ESKI_SARKI, yeni_yol)
+        veri["sarkilar"].append({"dosya": "bizim_sarkimiz.mp3", "ad": "İlk Şarkımız", "kim": ISIMLER[0], "not": ""})
+        kaydet(veri)
 
-    st.subheader("✅ Birlikte yapacaklarımız")
-    with st.form("liste_form", clear_on_submit=True):
-        yeni = st.text_input("Yeni plan")
-        if st.form_submit_button("Ekle", use_container_width=True) and yeni.strip():
-            veri["liste"].append({"ad": yeni.strip(), "yapildi": False})
+    with st.form("sarki_form", clear_on_submit=True):
+        mp3 = st.file_uploader("Şarkı yükle (mp3)", type=["mp3"])
+        sarki_ad = st.text_input("Şarkı adı")
+        sarki_not = st.text_input("Bu şarkı sana neyi hatırlatıyor? (isteğe bağlı)")
+        if st.form_submit_button("Çalma listesine ekle", use_container_width=True) and mp3 is not None:
+            dosya_adi = f"sarki_{datetime.now().strftime('%Y%m%d_%H%M%S')}.mp3"
+            with open(os.path.join(SARKI_KLASORU, dosya_adi), "wb") as f:
+                f.write(mp3.getbuffer())
+            gosterim_adi = sarki_ad.strip() or mp3.name
+            veri["sarkilar"].append({
+                "dosya": dosya_adi,
+                "ad": gosterim_adi,
+                "kim": kim,
+                "not": sarki_not.strip(),
+            })
             kaydet(veri)
+            bildir(diger, f"çalma listesine yeni şarkı ekledi: {gosterim_adi} 🎵", kim, "Yeni Şarkı 🎵")
             st.rerun()
+
+    for s_idx, s in enumerate(veri["sarkilar"]):
+        syol = os.path.join(SARKI_KLASORU, s["dosya"])
+        if os.path.exists(syol):
+            sc1, sc2 = st.columns([5, 1])
+            sc1.markdown(f"**🎶 {s['ad']}** — *{s['kim']}*" + (f" · _{s['not']}_" if s.get("not") else ""))
+            st.audio(syol)
+            if sc2.button("🗑️", key=f"sarki_sil_{s_idx}"):
+                os.remove(syol)
+                veri["sarkilar"].pop(s_idx)
+                kaydet(veri)
+                st.rerun()
+
+    # --- KATEGORİLİ YAPILACAKLAR LİSTESİ ---
+    st.subheader("✅ Birlikte yapacaklarımız")
+    KATEGORILER = ["Genel", "Gezi / Tatil", "Yeme-İçme", "Evde Aktivite", "Film / Dizi"]
+    with st.form("liste_form", clear_on_submit=True):
+        lc1, lc2 = st.columns([2, 1])
+        yeni = lc1.text_input("Yeni plan")
+        kat = lc2.selectbox("Kategori", KATEGORILER)
+        if st.form_submit_button("Ekle", use_container_width=True) and yeni.strip():
+            veri["liste"].append({"ad": yeni.strip(), "kat": kat, "yapildi": False})
+            kaydet(veri)
+            bildir(diger, f"yapılacaklar listesine ekledi [{kat}]: {yeni.strip()}", kim, "Yeni Plan ✅")
+            st.rerun()
+
+    secili_kat = st.selectbox("Plan Kategorisi", ["Tümü"] + KATEGORILER)
     for i, it in enumerate(veri["liste"]):
-        isaret = st.checkbox(it["ad"], value=it["yapildi"], key=f"l{i}")
+        if secili_kat != "Tümü" and it.get("kat", "Genel") != secili_kat:
+            continue
+        c_l1, c_l2 = st.columns([6, 1])
+        etiket_str = f"[{it.get('kat', 'Genel')}] {it['ad']}"
+        isaret = c_l1.checkbox(etiket_str, value=it["yapildi"], key=f"l{i}")
         if isaret != it["yapildi"]:
             veri["liste"][i]["yapildi"] = isaret
             kaydet(veri)
+            if isaret:
+                bildir(diger, f"birlikte yapılacak bir maddeyi tamamladı: {it['ad']} 🎉", kim, "Plan Tamamlandı ✅")
+            st.rerun()
+        if c_l2.button("✖", key=f"lsil_{i}"):
+            veri["liste"].pop(i)
+            kaydet(veri)
+            st.rerun()
+
+    # --- YEDEKLEME & BAŞLANGIÇ ZAMANI AYARI ---
+    st.divider()
+    st.subheader("⚙️ Yönetim & Yedekleme")
+    st.download_button(
+        label="📦 Tüm Anıları ve Fotoğrafları Yedekle (.zip)",
+        data=yedek_zip_olustur(),
+        file_name=f"ani_yedek_{date.today().isoformat()}.zip",
+        mime="application/zip",
+        use_container_width=True,
+    )
+
+    with st.expander("🕰️ Başlangıç Tarih ve Saatini Düzenle"):
+        yeni_tarih = st.date_input("Başlangıç Tarihi", value=baslangic_dt.date())
+        yeni_saat = st.time_input("Başlangıç Saati", value=baslangic_dt.time().replace(microsecond=0))
+        if st.button("Sayacı Güncelle"):
+            baslangic_zamani_kaydet(datetime.combine(yeni_tarih, yeni_saat))
+            st.success("Başlangıç zamanı güncellendi!")
             st.rerun()
