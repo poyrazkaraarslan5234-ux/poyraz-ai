@@ -81,6 +81,12 @@ def yukle():
         "foto": {},
         "sarkilar": [],
         "ben_kimim": [],
+        "tanim_soru": [],
+        "karar_secenekleri": ["Pizza", "Burger", "Evde Film", "Dondurma"],
+        "son_karar": None,
+        "dm_kart": None,
+        "gizli_sayi": None,
+        "kelime_zinciri": [],
     }
     for k, d in varsayilanlar.items():
         v.setdefault(k, d)
@@ -143,6 +149,11 @@ def yedek_zip_olustur():
     return buf.getvalue()
 
 
+def turkce_son_harf(kelime: str) -> str:
+    temiz = "".join(ch for ch in kelime.strip().lower() if ch.isalpha())
+    return temiz[-1] if temiz else ""
+
+
 baslangic_dt = baslangic_zamani_al()
 baslangic_ms = int(baslangic_dt.timestamp() * 1000)
 
@@ -176,7 +187,7 @@ tema = st.selectbox(
 st.query_params["tema"] = tema
 _, bg, kalpler, karanlik = TEMALAR[tema]
 
-form_bg = "rgba(25, 32, 48, 0.82)" if karanlik else "rgba(255, 255, 255, 0.52)"
+form_bg = "rgba(25, 32, 48, 0.85)" if karanlik else "rgba(25, 22, 42, 0.68)"
 
 spans = ""
 if kalpler:
@@ -188,7 +199,7 @@ if kalpler:
         for _ in range(22)
     )
 
-# --- GENEL STİL & BEYAZ MESAJ / FOTOĞRAF YÜKLEME YAZILARI ---
+# --- GENEL STİL & OKUNAKLI YAZILAR ---
 st.markdown(
     f"""
     <style>
@@ -197,13 +208,32 @@ st.markdown(
             background-attachment: fixed;
             color: #ffffff;
         }}
+        .stApp p, .stApp label, .stApp span, .stApp li, .stApp h1, .stApp h2, .stApp h3 {{
+            color: #ffffff;
+        }}
         div[data-testid="stForm"] {{
             background: {form_bg};
             backdrop-filter: blur(8px);
             padding: 18px;
             border-radius: 18px;
             border: 2px solid rgba(255, 255, 255, 0.35);
-            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.12);
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.15);
+        }}
+
+        /* Oyun & kutu kartları: koyu cam zemin + canlı turkuaz/altın renkler */
+        div[data-testid="stVerticalBlockBorderWrapper"] {{
+            background: rgba(18, 22, 42, 0.84) !important;
+            border-radius: 16px !important;
+            border: 1.5px solid rgba(110, 231, 245, 0.65) !important;
+            padding: 8px;
+        }}
+        div[data-testid="stVerticalBlockBorderWrapper"] p,
+        div[data-testid="stVerticalBlockBorderWrapper"] span,
+        div[data-testid="stVerticalBlockBorderWrapper"] label {{
+            color: #7ef9ff !important;
+        }}
+        div[data-testid="stVerticalBlockBorderWrapper"] strong {{
+            color: #ffd166 !important;
         }}
 
         /* --- MESAJLAR VE SOHBET ALANI YAZILARI BEYAZ --- */
@@ -215,7 +245,7 @@ st.markdown(
             color: #ffffff !important;
         }}
         div[data-testid="stChatMessage"] {{
-            background: rgba(0, 0, 0, 0.28) !important;
+            background: rgba(0, 0, 0, 0.32) !important;
             border-radius: 16px;
             padding: 12px 16px;
             border: 1px solid rgba(255, 255, 255, 0.25);
@@ -225,12 +255,12 @@ st.markdown(
         div[data-testid="stTextInput"] input,
         div[data-testid="stTextArea"] textarea {{
             color: #ffffff !important;
-            background-color: rgba(0, 0, 0, 0.30) !important;
-            border: 1px solid rgba(255, 255, 255, 0.4) !important;
+            background-color: rgba(0, 0, 0, 0.38) !important;
+            border: 1px solid rgba(255, 255, 255, 0.45) !important;
         }}
         div[data-testid="stTextInput"] input::placeholder,
         div[data-testid="stTextArea"] textarea::placeholder {{
-            color: rgba(255, 255, 255, 0.80) !important;
+            color: rgba(255, 255, 255, 0.82) !important;
         }}
 
         /* --- FOTOĞRAF / DOSYA YÜKLEME ALANI VE BUTONU BEYAZ --- */
@@ -244,7 +274,7 @@ st.markdown(
             color: #ffffff !important;
         }}
         section[data-testid="stFileUploaderDropzone"] {{
-            background-color: rgba(0, 0, 0, 0.28) !important;
+            background-color: rgba(0, 0, 0, 0.32) !important;
             border: 1.5px dashed rgba(255, 255, 255, 0.65) !important;
             border-radius: 14px;
         }}
@@ -389,7 +419,7 @@ if adaylar:
             st.write(f"{x.get('mod', '')} {x['metin']}")
             st.caption(f"{x['kim']} · {x['tarih']}")
 
-sek = st.tabs(["💌 Mesajlar", "📸 Fotoğraflar", "📖 Günlük", "🎮 Ben Kimim?", "⏳ Özel"])
+sek = st.tabs(["💌 Mesajlar", "📸 Fotoğraflar", "📖 Günlük", "🎮 Oyunlar", "⏳ Özel"])
 
 
 # ============================================================
@@ -656,237 +686,209 @@ with sek[2]:
 
 
 # ============================================================
-# 4. BEN KİMİM? OYUNU (Kişiye Özel Gizli Kartlar)
+# 4. OYUNLAR SEKMESİ
 # ============================================================
 with sek[3]:
-    st.subheader("🕵️ Ben Kimim?")
-    st.caption(
-        f"Şu an **{kim}** seçili. Burada **sadece {kim} için** hazırlanan gizli kişileri/karakterleri görürsün. "
-        f"Eklediğin kişi ise **sadece {diger}** ekranında çıkar, senin ekranında görünmez!"
+    oyun_sec = st.selectbox(
+        "Oyun Seç",
+        [
+            "🕵️ Ben Kimim?",
+            "🧠 Beni Ne Kadar Tanıyorsun?",
+            "🎡 Karar Çarkı",
+            "🎲 Doğruluk mu Cesaret mi?",
+            "🔢 Aklımdaki Sayı",
+            "🔤 Kelime Zinciri",
+        ],
+        key="oyun_sec",
     )
 
-    # Yeni "Ben Kimim?" kartı ekleme (hedef otomatik olarak karşı taraf: 'diger')
-    with st.form("ben_kimim_form", clear_on_submit=True):
-        gizli_kisi = st.text_input(
-            f"Gizli Kişi / Karakter ({diger} ekranında çıkacak)",
-            placeholder="Örn: Barış Manço, Spider-Man, Bizim İlk Buluşma...",
+    # --- OYUN 1: BEN KİMİM? (Sadece hedef kişinin ekranında görünür) ---
+    if oyun_sec == "🕵️ Ben Kimim?":
+        st.subheader("🕵️ Ben Kimim?")
+        st.caption(
+            f"Şu an **{kim}** seçili. Burada **sadece {kim} için** hazırlanan gizli kişileri/karakterleri görürsün. "
+            f"Eklediğin kişi ise **sadece {diger}** ekranında çıkar, senin ekranında görünmez!"
         )
-        ipucu_1 = st.text_input("İpucu 1", placeholder="Örn: Gözlükleriyle ünlü...")
-        ipucu_2 = st.text_input("İpucu 2 (isteğe bağlı)", placeholder="Örn: Şarkılarıyla bilinir...")
-        ipucu_3 = st.text_input("İpucu 3 (isteğe bağlı)", placeholder="Örn: Anadolu rock...")
-        if st.form_submit_button("Gizli Kartı Gönder", use_container_width=True) and gizli_kisi.strip():
-            ipuclari = [x.strip() for x in [ipucu_1, ipucu_2, ipucu_3] if x.strip()]
-            veri["ben_kimim"].append({
-                "hazirlayan": kim,
-                "hedef": diger,  # Sadece karşı tarafın ekranında görünür
-                "kisi": gizli_kisi.strip(),
-                "ipuclari": ipuclari,
-                "tahmin": "",
-                "bilindi": False,
-                "tarih": date.today().strftime("%d.%m.%Y"),
-            })
-            kaydet(veri)
-            bildir(diger, f"senin için yeni bir 'Ben Kimim?' kartı hazırladı! 🕵️", kim, "Ben Kimim? 🎮")
-            st.success(f"Kart oluşturuldu! Sadece **{diger}** ekranında görünecek.")
-            st.rerun()
 
-    # Sadece şu anki kullanıcı ('kim') için olan kartları filtrele
-    bana_gelen_kartlar = [
-        (i, k) for i, k in enumerate(veri["ben_kimim"]) if k.get("hedef") == kim
-    ]
+        with st.form("ben_kimim_form", clear_on_submit=True):
+            gizli_kisi = st.text_input(
+                f"Gizli Kişi / Karakter ({diger} ekranında çıkacak)",
+                placeholder="Örn: Barış Manço, Spider-Man, Bizim İlk Buluşma...",
+            )
+            ipucu_1 = st.text_input("İpucu 1", placeholder="Örn: Gözlükleriyle ünlü...")
+            ipucu_2 = st.text_input("İpucu 2 (isteğe bağlı)", placeholder="Örn: Şarkılarıyla bilinir...")
+            ipucu_3 = st.text_input("İpucu 3 (isteğe bağlı)", placeholder="Örn: Anadolu rock...")
+            if st.form_submit_button("Gizli Kartı Gönder", use_container_width=True) and gizli_kisi.strip():
+                ipuclari = [x.strip() for x in [ipucu_1, ipucu_2, ipucu_3] if x.strip()]
+                veri["ben_kimim"].append({
+                    "hazirlayan": kim,
+                    "hedef": diger,
+                    "kisi": gizli_kisi.strip(),
+                    "ipuclari": ipuclari,
+                    "tahmin": "",
+                    "bilindi": False,
+                    "tarih": date.today().strftime("%d.%m.%Y"),
+                })
+                kaydet(veri)
+                bildir(diger, "senin için yeni bir 'Ben Kimim?' kartı hazırladı! 🕵️", kim, "Ben Kimim? 🎮")
+                st.success(f"Kart oluşturuldu! Sadece **{diger}** ekranında görünecek.")
+                st.rerun()
 
-    if not bana_gelen_kartlar:
-        st.info(f"Şu an {kim} için bekleyen gizli kart yok. {diger} senin için yeni bir kart ekleyebilir!")
-    else:
-        for gercek_idx, kart in bana_gelen_kartlar:
-            acik_ipuclari = kart.get("ipuclari", [])
-            with st.container(border=True):
-                st.markdown(f"**Hazırlayan:** {kart['hazirlayan']} · {kart.get('tarih', '')}")
-                if kart.get("bilindi"):
-                    st.success(f"🎉 Bildin! Gizli kişi: **{kart['kisi']}**")
-                else:
-                    st.markdown("❓ **Gizli Kişi:** `???` *(İpuçlarına bakarak tahmin et)*")
-                    if acik_ipuclari:
-                        for idx_ip, ip in enumerate(acik_ipuclari, 1):
-                            st.write(f"💡 **İpucu {idx_ip}:** {ip}")
+        bana_gelen_kartlar = [
+            (i, k) for i, k in enumerate(veri["ben_kimim"]) if k.get("hedef") == kim
+        ]
+
+        if not bana_gelen_kartlar:
+            st.info(f"Şu an {kim} için bekleyen gizli kart yok. {diger} senin için yeni bir kart ekleyebilir!")
+        else:
+            for gercek_idx, kart in bana_gelen_kartlar:
+                acik_ipuclari = kart.get("ipuclari", [])
+                with st.container(border=True):
+                    st.markdown(f"**Hazırlayan:** {kart['hazirlayan']} · {kart.get('tarih', '')}")
+                    if kart.get("bilindi"):
+                        st.success(f"🎉 Bildin! Gizli kişi: **{kart['kisi']}**")
                     else:
-                        st.caption("İpucu girilmemiş, doğrudan tahmin edebilirsin!")
+                        st.markdown("❓ **Gizli Kişi:** `???` *(İpuçlarına bakarak tahmin et)*")
+                        if acik_ipuclari:
+                            for idx_ip, ip in enumerate(acik_ipuclari, 1):
+                                st.markdown(f"💡 **İpucu {idx_ip}:** {ip}")
+                        else:
+                            st.caption("İpucu girilmemiş, doğrudan tahmin edebilirsin!")
 
-                    tahmin_girdisi = st.text_input(
-                        "Tahminin nedir?",
-                        key=f"tahmin_in_{gercek_idx}",
-                        placeholder="Kim olduğunu yaz...",
-                    )
-                    tc1, tc2 = st.columns(2)
-                    if tc1.button("Tahmin Et", key=f"tahmin_btn_{gercek_idx}", use_container_width=True):
-                        if tahmin_girdisi.strip():
+                        tahmin_girdisi = st.text_input(
+                            "Tahminin nedir?",
+                            key=f"tahmin_in_{gercek_idx}",
+                            placeholder="Kim olduğunu yaz...",
+                        )
+                        tc1, tc2 = st.columns(2)
+                        if tc1.button("Tahmin Et", key=f"tahmin_btn_{gercek_idx}", use_container_width=True):
+                            if tahmin_girdisi.strip():
+                                v = yukle()
+                                guncel_kart = v["ben_kimim"][gercek_idx]
+                                guncel_kart["tahmin"] = tahmin_girdisi.strip()
+                                if tahmin_girdisi.strip().lower() == guncel_kart["kisi"].strip().lower():
+                                    guncel_kart["bilindi"] = True
+                                    kaydet(v)
+                                    bildir(
+                                        diger,
+                                        f"'Ben Kimim?' kartında **{guncel_kart['kisi']}** tahminini DOĞRU bildi! 🎉",
+                                        kim,
+                                        "Doğru Tahmin 🎉",
+                                    )
+                                    st.balloons()
+                                    st.rerun()
+                                else:
+                                    kaydet(v)
+                                    bildir(
+                                        diger,
+                                        f"'{guncel_kart['kisi']}' kartı için '{tahmin_girdisi.strip()}' tahminini yaptı (henüz bilemedi).",
+                                        kim,
+                                        "Yeni Tahmin 🕵️",
+                                    )
+                                    st.warning(f"'{tahmin_girdisi.strip()}' doğru değil, bir ipucu daha dene!")
+                                    st.rerun()
+
+                        if tc2.button("Pas / Cevabı Gör", key=f"pas_btn_{gercek_idx}", use_container_width=True):
                             v = yukle()
-                            guncel_kart = v["ben_kimim"][gercek_idx]
-                            guncel_kart["tahmin"] = tahmin_girdisi.strip()
-                            if tahmin_girdisi.strip().lower() == guncel_kart["kisi"].strip().lower():
-                                guncel_kart["bilindi"] = True
-                                kaydet(v)
-                                bildir(
-                                    diger,
-                                    f"'Ben Kimim?' kartında **{guncel_kart['kisi']}** tahminini DOĞRU bildi! 🎉",
-                                    kim,
-                                    "Doğru Tahmin 🎉",
-                                )
-                                st.balloons()
-                                st.rerun()
-                            else:
-                                kaydet(v)
-                                bildir(
-                                    diger,
-                                    f"'{guncel_kart['kisi']}' kartı için '{tahmin_girdisi.strip()}' tahminini yaptı (henüz bilemedi).",
-                                    kim,
-                                    "Yeni Tahmin 🕵️",
-                                )
-                                st.warning(f"'{tahmin_girdisi.strip()}' doğru değil, bir ipucu daha dene!")
-                                st.rerun()
+                            v["ben_kimim"][gercek_idx]["bilindi"] = True
+                            kaydet(v)
+                            st.rerun()
 
-                    if tc2.button("Pas / Cevabı Gör", key=f"pas_btn_{gercek_idx}", use_container_width=True):
-                        v = yukle()
-                        v["ben_kimim"][gercek_idx]["bilindi"] = True
-                        kaydet(v)
-                        st.rerun()
+        benim_eklediklerim = [k for k in veri["ben_kimim"] if k.get("hazirlayan") == kim]
+        if benim_eklediklerim:
+            with st.expander(f"📋 Senin {diger} için eklediğin kartlar ({len(benim_eklediklerim)})"):
+                for i, k in enumerate(veri["ben_kimim"]):
+                    if k.get("hazirlayan") == kim:
+                        durum_ikonu = "✅ Bilindi" if k.get("bilindi") else "⏳ Bekliyor"
+                        c_k1, c_k2 = st.columns([5, 1])
+                        c_k1.write(f"**{k['kisi']}** → {durum_ikonu}" + (f" *(Son tahmin: {k['tahmin']})*" if k.get("tahmin") else ""))
+                        if c_k2.button("🗑️", key=f"ksil_{i}"):
+                            veri["ben_kimim"].pop(i)
+                            kaydet(veri)
+                            st.rerun()
 
-    # İsteğe bağlı: kendi oluşturduğun kartların durumunu gizli kişi adını göstermeden özetle
-    benim_eklediklerim = [k for k in veri["ben_kimim"] if k.get("hazirlayan") == kim]
-    if benim_eklediklerim:
-        with st.expander(f"📋 Senin {diger} için eklediğin kartlar ({len(benim_eklediklerim)})"):
-            for i, k in enumerate(veri["ben_kimim"]):
-                if k.get("hazirlayan") == kim:
-                    durum_ikonu = "✅ Bilindi" if k.get("bilindi") else "⏳ Bekliyor"
-                    c_k1, c_k2 = st.columns([5, 1])
-                    c_k1.write(f"**{k['kisi']}** → {durum_ikonu}" + (f" *(Son tahmin: {k['tahmin']})*" if k.get("tahmin") else ""))
-                    if c_k2.button("🗑️", key=f"ksil_{i}"):
-                        veri["ben_kimim"].pop(i)
-                        kaydet(veri)
-                        st.rerun()
+    # --- OYUN 2: BENİ NE KADAR TANIYORSUN? ---
+    elif oyun_sec == "🧠 Beni Ne Kadar Tanıyorsun?":
+        st.subheader("🧠 Beni Ne Kadar Tanıyorsun?")
+        st.caption(f"Kendinle ilgili çoktan seçmeli soru ekle, **{diger}** çözsün!")
 
+        with st.form("tanim_soru_form", clear_on_submit=True):
+            soru_metni = st.text_input("Soru", placeholder="Örn: En sevdiğim tatlı hangisi?")
+            o1 = st.text_input("Şık A", placeholder="Örn: Kazandibi")
+            o2 = st.text_input("Şık B", placeholder="Örn: Sütlaç")
+            o3 = st.text_input("Şık C", placeholder="Örn: Baklava")
+            dogru_sec = st.selectbox("Doğru Şık", ["A", "B", "C"])
+            if st.form_submit_button("Soruyu Ekle", use_container_width=True) and soru_metni.strip() and o1.strip() and o2.strip() and o3.strip():
+                veri["tanim_soru"].append({
+                    "soran": kim,
+                    "hedef": diger,
+                    "soru": soru_metni.strip(),
+                    "siklar": {"A": o1.strip(), "B": o2.strip(), "C": o3.strip()},
+                    "dogru": dogru_sec,
+                    "cevap": None,
+                })
+                kaydet(veri)
+                bildir(diger, f"senin için yeni bir test sorusu ekledi: {soru_metni.strip()}", kim, "Tanıma Testi 🧠")
+                st.rerun()
 
-# ============================================================
-# 5. ÖZEL SEKMESİ (Tekrarlı Günler, Çalma Listesi, Kategorili Liste, Ayarlar)
-# ============================================================
-with sek[4]:
-    st.subheader("⏳ Özel günler")
-    with st.form("gun_form", clear_on_submit=True):
-        c_g1, c_g2 = st.columns([2, 1])
-        ad = c_g1.text_input("Ne için? (yıldönümü, doğum günü, tatil...)")
-        tr = c_g2.date_input("Tarih")
-        yillik = st.checkbox("Her yıl tekrarla (Yıldönümü / Doğum günü)")
-        if st.form_submit_button("Ekle", use_container_width=True) and ad.strip():
-            veri["gunler"].append({"ad": ad.strip(), "tarih": tr.isoformat(), "yillik": yillik})
-            kaydet(veri)
-            bildir(diger, f"yeni özel gün ekledi: {ad.strip()} ({tr.strftime('%d.%m.%Y')})", kim, "Yeni Özel Gün ⏳")
-            st.rerun()
+        bana_gelen_sorular = [(idx, s) for idx, s in enumerate(veri["tanim_soru"]) if s.get("hedef") == kim]
+        if not bana_gelen_sorular:
+            st.info(f"Şu an {kim} için çözülecek test sorusu yok.")
+        else:
+            for idx, s in bana_gelen_sorular:
+                with st.container(border=True):
+                    st.markdown(f"**{s['soran']} soruyor:** {s['soru']}")
+                    secenek_listesi = [f"{k}) {v}" for k, v in s["siklar"].items()]
+                    if s.get("cevap"):
+                        if s["cevap"] == s["dogru"]:
+                            st.success(f"✅ Doğru bildin! ({s['dogru']})")
+                        else:
+                            st.warning(f"❌ Senin cevabın: {s['cevap']} · Doğru şık: **{s['dogru']}**")
+                    else:
+                        secim = st.radio("Cevabını seç", secenek_listesi, key=f"ts_rad_{idx}")
+                        if st.button("Cevapla", key=f"ts_btn_{idx}", use_container_width=True):
+                            harf = secim[0]
+                            v = yukle()
+                            v["tanim_soru"][idx]["cevap"] = harf
+                            kaydet(v)
+                            bildir(
+                                diger,
+                                f"'{s['soru']}' sorusuna {harf} cevabını verdi! " + ("(Doğru! 🎉)" if harf == s["dogru"] else "(Yanlış 😅)"),
+                                kim,
+                                "Test Cevabı 🧠",
+                            )
+                            st.rerun()
 
-    bugun = date.today()
-    for i, g in enumerate(veri["gunler"]):
-        hedef = date.fromisoformat(g["tarih"])
-        if g.get("yillik"):
-            try:
-                hedef = hedef.replace(year=bugun.year)
-            except ValueError:
-                hedef = hedef.replace(year=bugun.year, day=28)
-            if hedef < bugun:
-                try:
-                    hedef = hedef.replace(year=bugun.year + 1)
-                except ValueError:
-                    hedef = hedef.replace(year=bugun.year + 1, day=28)
-        kalan = (hedef - bugun).days
-        c1, c2 = st.columns([5, 1])
-        tekrar_etiket = " 🔁" if g.get("yillik") else ""
-        durum = "bugün! 🎉" if kalan == 0 else f"{kalan} gün kaldı" if kalan > 0 else "geçti"
-        c1.write(f"**{g['ad']}**{tekrar_etiket}: {durum}")
-        if c2.button("✖", key=f"gsil_{i}"):
-            veri["gunler"].pop(i)
-            kaydet(veri)
-            st.rerun()
+    # --- OYUN 3: KARAR ÇARKI ---
+    elif oyun_sec == "🎡 Karar Çarkı":
+        st.subheader("🎡 Karar Çarkı")
+        st.caption("Kararsız kaldığınız konularda seçenek ekle ve çarkı çevir!")
 
-    st.subheader("🎵 Bizim şarkılarımız")
-    if os.path.exists(ESKI_SARKI) and not veri["sarkilar"]:
-        yeni_yol = os.path.join(SARKI_KLASORU, "bizim_sarkimiz.mp3")
-        os.replace(ESKI_SARKI, yeni_yol)
-        veri["sarkilar"].append({"dosya": "bizim_sarkimiz.mp3", "ad": "İlk Şarkımız", "kim": ISIMLER[0], "not": ""})
-        kaydet(veri)
-
-    with st.form("sarki_form", clear_on_submit=True):
-        mp3 = st.file_uploader("Şarkı yükle (mp3)", type=["mp3"])
-        sarki_ad = st.text_input("Şarkı adı")
-        sarki_not = st.text_input("Bu şarkı sana neyi hatırlatıyor? (isteğe bağlı)")
-        if st.form_submit_button("Çalma listesine ekle", use_container_width=True) and mp3 is not None:
-            dosya_adi = f"sarki_{datetime.now().strftime('%Y%m%d_%H%M%S')}.mp3"
-            with open(os.path.join(SARKI_KLASORU, dosya_adi), "wb") as f:
-                f.write(mp3.getbuffer())
-            gosterim_adi = sarki_ad.strip() or mp3.name
-            veri["sarkilar"].append({
-                "dosya": dosya_adi,
-                "ad": gosterim_adi,
-                "kim": kim,
-                "not": sarki_not.strip(),
-            })
-            kaydet(veri)
-            bildir(diger, f"çalma listesine yeni şarkı ekledi: {gosterim_adi} 🎵", kim, "Yeni Şarkı 🎵")
-            st.rerun()
-
-    for s_idx, s in enumerate(veri["sarkilar"]):
-        syol = os.path.join(SARKI_KLASORU, s["dosya"])
-        if os.path.exists(syol):
-            sc1, sc2 = st.columns([5, 1])
-            sc1.markdown(f"**🎶 {s['ad']}** — *{s['kim']}*" + (f" · _{s['not']}_" if s.get("not") else ""))
-            st.audio(syol)
-            if sc2.button("🗑️", key=f"sarki_sil_{s_idx}"):
-                os.remove(syol)
-                veri["sarkilar"].pop(s_idx)
+        with st.form("karar_ekle_form", clear_on_submit=True):
+            yeni_sec = st.text_input("Yeni seçenek ekle", placeholder="Örn: Sinemaya gitmek, Sahil yürüyüşü...")
+            if st.form_submit_button("Seçenek Ekle", use_container_width=True) and yeni_sec.strip():
+                veri["karar_secenekleri"].append(yeni_sec.strip())
                 kaydet(veri)
                 st.rerun()
 
-    st.subheader("✅ Birlikte yapacaklarımız")
-    KATEGORILER = ["Genel", "Gezi / Tatil", "Yeme-İçme", "Evde Aktivite", "Film / Dizi"]
-    with st.form("liste_form", clear_on_submit=True):
-        lc1, lc2 = st.columns([2, 1])
-        yeni = lc1.text_input("Yeni plan")
-        kat = lc2.selectbox("Kategori", KATEGORILER)
-        if st.form_submit_button("Ekle", use_container_width=True) and yeni.strip():
-            veri["liste"].append({"ad": yeni.strip(), "kat": kat, "yapildi": False})
+        for s_idx, sec_adi in enumerate(veri["karar_secenekleri"]):
+            kc1, kc2 = st.columns([6, 1])
+            kc1.write(f"• {sec_adi}")
+            if kc2.button("✖", key=f"ksec_sil_{s_idx}"):
+                veri["karar_secenekleri"].pop(s_idx)
+                kaydet(veri)
+                st.rerun()
+
+        if veri["karar_secenekleri"] and st.button("🎡 Çarkı Çevir!", use_container_width=True):
+            secilen = random.choice(veri["karar_secenekleri"])
+            veri["son_karar"] = {"kim": kim, "secim": secilen, "zaman": datetime.now().strftime("%d.%m %H:%M")}
             kaydet(veri)
-            bildir(diger, f"yapılacaklar listesine ekledi [{kat}]: {yeni.strip()}", kim, "Yeni Plan ✅")
+            bildir(diger, f"Karar Çarkı'nı çevirdi ve şu çıktı: **{secilen}** 🎡", kim, "Karar Çarkı 🎡")
+            st.balloons()
             st.rerun()
 
-    secili_kat = st.selectbox("Plan Kategorisi", ["Tümü"] + KATEGORILER)
-    for i, it in enumerate(veri["liste"]):
-        if secili_kat != "Tümü" and it.get("kat", "Genel") != secili_kat:
-            continue
-        c_l1, c_l2 = st.columns([6, 1])
-        etiket_str = f"[{it.get('kat', 'Genel')}] {it['ad']}"
-        isaret = c_l1.checkbox(etiket_str, value=it["yapildi"], key=f"l{i}")
-        if isaret != it["yapildi"]:
-            veri["liste"][i]["yapildi"] = isaret
-            kaydet(veri)
-            if isaret:
-                bildir(diger, f"birlikte yapılacak bir maddeyi tamamladı: {it['ad']} 🎉", kim, "Plan Tamamlandı ✅")
-            st.rerun()
-        if c_l2.button("✖", key=f"lsil_{i}"):
-            veri["liste"].pop(i)
-            kaydet(veri)
-            st.rerun()
+        if veri.get("son_karar"):
+            sk = veri["son_karar"]
+            st.success(f"🎯 **Son Seçim:** {sk['secim']} *({sk['kim']} · {sk['zaman']})*")
 
-    st.divider()
-    st.subheader("⚙️ Yönetim & Yedekleme")
-    st.download_button(
-        label="📦 Tüm Anıları ve Fotoğrafları Yedekle (.zip)",
-        data=yedek_zip_olustur(),
-        file_name=f"ani_yedek_{date.today().isoformat()}.zip",
-        mime="application/zip",
-        use_container_width=True,
-    )
-
-    with st.expander("🕰️ Başlangıç Tarih ve Saatini Düzenle"):
-        yeni_tarih = st.date_input("Başlangıç Tarihi", value=baslangic_dt.date())
-        yeni_saat = st.time_input("Başlangıç Saati", value=baslangic_dt.time().replace(microsecond=0))
-        if st.button("Sayacı Güncelle"):
-            baslangic_zamani_kaydet(datetime.combine(yeni_tarih, yeni_saat))
-            st.success("Başlangıç zamanı güncellendi!")
-            st.rerun()
+    # --- OYUN 4: DOĞRULUK MU
