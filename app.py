@@ -1,6 +1,5 @@
 import os
 import json
-import hmac
 import random
 import urllib.request
 from datetime import datetime, date, timedelta
@@ -10,7 +9,6 @@ from PIL import Image
 
 # ================= AYARLAR (BURAYI DÜZENLE) =================
 ISIMLER = ["Ben", "Sevgilim"]   # ikinizin ismi
-SIFRE = "1234"                  # giriş şifresi, mutlaka değiştir
 NTFY = ""                       # telefon bildirimi için gizli bir kelime yaz (örn: "bizim-3gun-x7k2q9"), boşsa kapalı
 # ============================================================
 
@@ -115,22 +113,6 @@ def foto_tarihi(ad):
     except Exception:
         return date.today()
 
-
-# --- ŞİFRE GİRİŞİ ---
-if "kim" not in st.session_state:
-    st.markdown("### 🔒 Giriş")
-    sifre = st.text_input("Şifre", type="password")
-    secim = st.radio("Sen kimsin?", ISIMLER, horizontal=True)
-    if st.button("Gir"):
-        if hmac.compare_digest(sifre.encode(), SIFRE.encode()):
-            st.session_state.kim = secim
-            st.rerun()
-        else:
-            st.error("Şifre yanlış")
-    st.stop()
-
-kim = st.session_state.kim
-diger = [i for i in ISIMLER if i != kim][0]
 
 baslangic_dt = baslangic_zamani_al()
 baslangic_ms = int(baslangic_dt.timestamp() * 1000)
@@ -240,6 +222,13 @@ if adaylar:
         else:
             st.write(x["metin"])
             st.caption(f"{x['kim']} · {x['tarih']}")
+
+# Giriş yok; mesajlarda kimin yazdığı bilinsin diye küçük bir seçici var
+# İpucu: adresin sonuna ?kim=Sevgilim ekleyip yer imine kaydedersen otomatik seçilir
+_ilk = st.query_params.get("kim", ISIMLER[0])
+kim = st.radio("Sen kimsin?", ISIMLER, index=ISIMLER.index(_ilk) if _ilk in ISIMLER else 0,
+               horizontal=True, key="kim")
+diger = [i for i in ISIMLER if i != kim][0]
 
 sek = st.tabs(["💌 Mesajlar", "📸 Fotoğraflar", "📖 Günlük", "⏳ Özel"])
 
