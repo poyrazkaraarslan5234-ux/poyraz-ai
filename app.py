@@ -91,7 +91,7 @@ def yukle():
         "kelime_zinciri": [],
     }
     for k, d in varsayilanlar.items():
-        if k not in v or v[k] is None and k in ["mesaj", "goruldu", "gunluk", "kapsul", "liste", "gunler", "foto", "sarkilar", "ben_kimim", "tanim_soru", "karar_secenekleri", "kelime_zinciri"]:
+        if k not in v or (v[k] is None and k in ["mesaj", "goruldu", "gunluk", "kapsul", "liste", "gunler", "foto", "sarkilar", "ben_kimim", "tanim_soru", "karar_secenekleri", "kelime_zinciri"]):
             v[k] = d if not isinstance(d, (list, dict)) else json.loads(json.dumps(d))
         else:
             v.setdefault(k, json.loads(json.dumps(d)) if isinstance(d, (list, dict)) else d)
@@ -542,7 +542,7 @@ with sek[0]:
 
 
 # ============================================================
-# 2. FOTOĞRAFLAR SEKMESİ (Etiket, Yorum, Slayt, Silme Onayı)
+# 2. FOTOĞRAFLAR SEKMESİ (Etiket, Yorum, Silme Onayı)
 # ============================================================
 with sek[1]:
     ETIKETLER = ["Genel", "Gezi & Tatil", "Yemek", "Özel Gün", "Selfie", "Komik"]
@@ -566,10 +566,9 @@ with sek[1]:
             bildir(diger, f"albüme yeni fotoğraf yükledi ({etiket}): {baslik.strip() or 'Başlıksız'}", kim, "Yeni Fotoğraf 📸")
             st.rerun()
 
-    f1, f2, f3 = st.columns([1.2, 1.5, 1.3])
+    f1, f2 = st.columns([1.2, 1.8])
     sadece_fav = f1.toggle("❤️ Favoriler")
     secili_etiket = f2.selectbox("Kategori Filtresi", ["Tümü"] + ETIKETLER, label_visibility="collapsed")
-    slayt_modu = f3.toggle("🎞️ Slayt Modu")
 
     gosterilecek = []
     for f in resimler:
@@ -580,58 +579,49 @@ with sek[1]:
             continue
         gosterilecek.append(f)
 
-    if slayt_modu and gosterilecek:
-        slayt_idx = st.slider("Fotoğraf Gezgini", 1, len(gosterilecek), 1) - 1
-        dosya_adi = gosterilecek[slayt_idx]
+    sutunlar = st.columns(2)
+    for idx, dosya_adi in enumerate(gosterilecek):
+        yol = os.path.join(KLASOR_ADI, dosya_adi)
         meta = veri["foto"].get(dosya_adi, {"baslik": "", "fav": False, "etiket": "Genel", "yorumlar": []})
-        st.image(os.path.join(KLASOR_ADI, dosya_adi), use_container_width=True)
-        st.markdown(f"**{meta.get('baslik') or 'Anı'}** · `{meta.get('etiket', 'Genel')}` · {foto_tarihi(dosya_adi).strftime('%d.%m.%Y')}")
-        for yrm in meta.get("yorumlar", []):
-            st.caption(f"💬 **{yrm['kim']}**: {yrm['metin']}")
-    else:
-        sutunlar = st.columns(2)
-        for idx, dosya_adi in enumerate(gosterilecek):
-            yol = os.path.join(KLASOR_ADI, dosya_adi)
-            meta = veri["foto"].get(dosya_adi, {"baslik": "", "fav": False, "etiket": "Genel", "yorumlar": []})
-            with sutunlar[idx % 2]:
-                st.image(yol, use_container_width=True)
-                st.caption(
-                    f"[{meta.get('etiket', 'Genel')}] {meta.get('baslik', '')} · {foto_tarihi(dosya_adi).strftime('%d.%m.%Y')}".strip(" ·")
-                )
-                for yrm in meta.get("yorumlar", []):
-                    st.caption(f"💬 **{yrm['kim']}:** {yrm['metin']}")
+        with sutunlar[idx % 2]:
+            st.image(yol, use_container_width=True)
+            st.caption(
+                f"[{meta.get('etiket', 'Genel')}] {meta.get('baslik', '')} · {foto_tarihi(dosya_adi).strftime('%d.%m.%Y')}".strip(" ·")
+            )
+            for yrm in meta.get("yorumlar", []):
+                st.caption(f"💬 **{yrm['kim']}:** {yrm['metin']}")
 
-                with st.expander("💬 Not / Yorum yaz"):
-                    yeni_yorum = st.text_input("Yorumun", key=f"yrm_in_{dosya_adi}", label_visibility="collapsed", placeholder="Bu fotoğrafa not düş...")
-                    if st.button("Ekle", key=f"yrm_btn_{dosya_adi}") and yeni_yorum.strip():
-                        v = yukle()
-                        m_guncel = v["foto"].setdefault(dosya_adi, meta)
-                        m_guncel.setdefault("yorumlar", []).append({"kim": kim, "metin": yeni_yorum.strip()})
-                        kaydet(v)
-                        bildir(diger, f"bir fotoğrafa yorum yazdı: {yeni_yorum.strip()}", kim, "Fotoğraf Yorumu 💬")
-                        st.rerun()
-
-                b1, b2 = st.columns(2)
-                if b1.button("❤️" if meta.get("fav") else "🤍", key=f"fav_{dosya_adi}"):
-                    veri["foto"][dosya_adi] = {**meta, "fav": not meta.get("fav")}
-                    kaydet(veri)
-                    if veri["foto"][dosya_adi]["fav"]:
-                        bildir(diger, "bir fotoğrafı favorilere ekledi ❤️", kim, "Favori Fotoğraf ❤️")
+            with st.expander("💬 Not / Yorum yaz"):
+                yeni_yorum = st.text_input("Yorumun", key=f"yrm_in_{dosya_adi}", label_visibility="collapsed", placeholder="Bu fotoğrafa not düş...")
+                if st.button("Ekle", key=f"yrm_btn_{dosya_adi}") and yeni_yorum.strip():
+                    v = yukle()
+                    m_guncel = v["foto"].setdefault(dosya_adi, meta)
+                    m_guncel.setdefault("yorumlar", []).append({"kim": kim, "metin": yeni_yorum.strip()})
+                    kaydet(v)
+                    bildir(diger, f"bir fotoğrafa yorum yazdı: {yeni_yorum.strip()}", kim, "Fotoğraf Yorumu 💬")
                     st.rerun()
 
-                onay_key = f"sil_onay_{dosya_adi}"
-                if not st.session_state.get(onay_key):
-                    if b2.button("Sil", key=f"sil_{dosya_adi}"):
-                        st.session_state[onay_key] = True
-                        st.rerun()
-                else:
-                    if b2.button("⚠️ Emin misin?", key=f"sil_kesin_{dosya_adi}"):
-                        if os.path.exists(yol):
-                            os.remove(yol)
-                        veri["foto"].pop(dosya_adi, None)
-                        kaydet(veri)
-                        st.session_state[onay_key] = False
-                        st.rerun()
+            b1, b2 = st.columns(2)
+            if b1.button("❤️" if meta.get("fav") else "🤍", key=f"fav_{dosya_adi}"):
+                veri["foto"][dosya_adi] = {**meta, "fav": not meta.get("fav")}
+                kaydet(veri)
+                if veri["foto"][dosya_adi]["fav"]:
+                    bildir(diger, "bir fotoğrafı favorilere ekledi ❤️", kim, "Favori Fotoğraf ❤️")
+                st.rerun()
+
+            onay_key = f"sil_onay_{dosya_adi}"
+            if not st.session_state.get(onay_key):
+                if b2.button("Sil", key=f"sil_{dosya_adi}"):
+                    st.session_state[onay_key] = True
+                    st.rerun()
+            else:
+                if b2.button("⚠️ Emin misin?", key=f"sil_kesin_{dosya_adi}"):
+                    if os.path.exists(yol):
+                        os.remove(yol)
+                    veri["foto"].pop(dosya_adi, None)
+                    kaydet(veri)
+                    st.session_state[onay_key] = False
+                    st.rerun()
 
 
 # ============================================================
@@ -705,7 +695,6 @@ with sek[3]:
     ]
     oyun_sec = st.selectbox("Oyun Seç", OYUN_LISTESI, key="oyun_sec_box")
 
-    # --- OYUN 1: BEN KİMİM? ---
     if oyun_sec == "Ben Kimim?":
         st.subheader("🕵️ Ben Kimim?")
         st.caption(
@@ -812,7 +801,6 @@ with sek[3]:
                             kaydet(v_sil)
                             st.rerun()
 
-    # --- OYUN 2: BENİ NE KADAR TANIYORSUN? ---
     elif oyun_sec == "Beni Ne Kadar Tanıyorsun?":
         st.subheader("🧠 Beni Ne Kadar Tanıyorsun?")
         st.caption(f"Kendinle ilgili çoktan seçmeli soru ekle, **{diger}** çözsün!")
@@ -865,7 +853,6 @@ with sek[3]:
                             )
                             st.rerun()
 
-    # --- OYUN 3: KARAR ÇARKI ---
     elif oyun_sec == "Karar Çarkı":
         st.subheader("🎡 Karar Çarkı")
         st.caption("Kararsız kaldığınız konularda seçenek ekle ve çarkı çevir!")
@@ -900,7 +887,6 @@ with sek[3]:
             sk = veri["son_karar"]
             st.success(f"🎯 **Son Seçim:** {sk['secim']} *({sk['kim']} · {sk['zaman']})*")
 
-    # --- OYUN 4: DOĞRULUK MU CESARET Mİ? ---
     elif oyun_sec == "Doğruluk mu Cesaret mi?":
         st.subheader("🎲 Doğruluk mu Cesaret mi?")
         DOGRULUK_KARTLARI = [
@@ -936,7 +922,6 @@ with sek[3]:
                 st.markdown(f"**Çeken:** {veri['dm_kart']['kim']} · {veri['dm_kart']['zaman']}")
                 st.markdown(veri["dm_kart"]["metin"])
 
-    # --- OYUN 5: AKLIMDAKİ SAYI ---
     elif oyun_sec == "Aklımdaki Sayı":
         st.subheader("🔢 Aklımdaki Sayı (1 - 100)")
         st.caption("Bir kişi gizli sayı tutar (karşı taraf görmez), diğeri tahmin eder.")
@@ -998,7 +983,6 @@ with sek[3]:
                 for d_satir in gs.get("denemeler", []):
                     st.write(f"• {d_satir}")
 
-    # --- OYUN 6: KELİME ZİNCİRİ ---
     elif oyun_sec == "Kelime Zinciri":
         st.subheader("🔤 Kelime Zinciri")
         guncel_v = yukle()
