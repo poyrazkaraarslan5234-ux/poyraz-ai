@@ -230,6 +230,43 @@ kim = st.radio("Sen kimsin?", ISIMLER, index=ISIMLER.index(_ilk) if _ilk in ISIM
                horizontal=True, key="kim")
 diger = [i for i in ISIMLER if i != kim][0]
 
+# --- KALPLİ TEMALAR (arka plan + yukarı süzülen kalpler) ---
+TEMALAR = {
+    "pembe": ("💗 Pembe Kalpler", "linear-gradient(135deg, #ffdde1 0%, #ee9ca7 55%, #ffc3d0 100%)", ["💗", "💖", "💕", "🩷"]),
+    "mor": ("💜 Mor Rüya", "linear-gradient(135deg, #e0c3fc 0%, #b8a7f5 50%, #8ec5fc 100%)", ["💜", "💙", "🤍", "💞"]),
+    "kirmizi": ("❤️ Kırmızı Aşk", "linear-gradient(135deg, #ff9a9e 0%, #fad0c4 50%, #fbc2eb 100%)", ["❤️", "💘", "💝", "🌹"]),
+    "gokkusagi": ("🌈 Gökkuşağı (eski)", None, []),
+}
+_t = st.query_params.get("tema", "pembe")
+tema = st.selectbox("Tema", list(TEMALAR), index=list(TEMALAR).index(_t) if _t in TEMALAR else 0,
+                    format_func=lambda k: TEMALAR[k][0], key="tema")
+st.query_params["tema"] = tema  # sayfa yenilenince seçim kaybolmasın
+_, bg, kalpler = TEMALAR[tema]
+if bg:
+    rnd = random.Random(7)
+    spans = "".join(
+        f'<span style="left:{rnd.randint(0, 95)}%;font-size:{rnd.randint(18, 42)}px;'
+        f'animation-duration:{rnd.randint(12, 26)}s;animation-delay:-{rnd.randint(0, 25)}s">'
+        f'{rnd.choice(kalpler)}</span>'
+        for _ in range(22)
+    )
+    st.markdown(
+        f"""
+        <style>
+            .stApp {{ background: {bg}; background-attachment: fixed; }}
+            .kalp-yagmuru {{ position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 0; }}
+            .kalp-yagmuru span {{ position: absolute; bottom: -60px; opacity: 0.55; animation: kalpUc linear infinite; }}
+            @keyframes kalpUc {{
+                0% {{ transform: translateY(0) rotate(-10deg); }}
+                50% {{ transform: translateY(-55vh) rotate(12deg); }}
+                100% {{ transform: translateY(-115vh) rotate(-10deg); }}
+            }}
+        </style>
+        <div class="kalp-yagmuru">{spans}</div>
+        """,
+        unsafe_allow_html=True,
+    )
+
 sek = st.tabs(["💌 Mesajlar", "📸 Fotoğraflar", "📖 Günlük", "⏳ Özel"])
 
 
