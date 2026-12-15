@@ -87,7 +87,6 @@ def yukle():
 
 
 def kaydet(v):
-    # Eşzamanlı yazma koruması (basit dosya kilidi + atomic replace)
     bekleme = 0
     while os.path.exists(LOCK_DOSYASI) and bekleme < 20:
         time.sleep(0.05)
@@ -176,8 +175,7 @@ tema = st.selectbox(
 st.query_params["tema"] = tema
 _, bg, kalpler, karanlik = TEMALAR[tema]
 
-form_bg = "rgba(25, 32, 48, 0.82)" if karanlik else "rgba(255, 255, 255, 0.72)"
-metin_renk = "#f1f5f9" if karanlik else "#1e293b"
+form_bg = "rgba(25, 32, 48, 0.82)" if karanlik else "rgba(255, 255, 255, 0.52)"
 
 spans = ""
 if kalpler:
@@ -189,25 +187,77 @@ if kalpler:
         for _ in range(22)
     )
 
+# --- GENEL STİL & BEYAZ MESAJ / FOTOĞRAF YÜKLEME YAZILARI ---
 st.markdown(
     f"""
     <style>
         .stApp {{
             background: {bg};
             background-attachment: fixed;
-            color: {metin_renk};
+            color: #ffffff;
         }}
         div[data-testid="stForm"] {{
             background: {form_bg};
             backdrop-filter: blur(8px);
             padding: 18px;
             border-radius: 18px;
-            border: 2px solid rgba(255, 255, 255, 0.25);
+            border: 2px solid rgba(255, 255, 255, 0.35);
             box-shadow: 0 10px 25px rgba(0, 0, 0, 0.12);
         }}
+
+        /* --- MESAJLAR VE SOHBET ALANI YAZILARI BEYAZ --- */
+        div[data-testid="stChatMessage"],
+        div[data-testid="stChatMessage"] p,
+        div[data-testid="stChatMessage"] span,
+        div[data-testid="stChatMessage"] div,
+        div[data-testid="stChatMessage"] small {{
+            color: #ffffff !important;
+        }}
+        div[data-testid="stChatMessage"] {{
+            background: rgba(0, 0, 0, 0.28) !important;
+            border-radius: 16px;
+            padding: 12px 16px;
+            border: 1px solid rgba(255, 255, 255, 0.25);
+        }}
+
+        /* Mesaj ve metin kutuları içi ve placeholder beyaz */
+        div[data-testid="stTextInput"] input,
+        div[data-testid="stTextArea"] textarea {{
+            color: #ffffff !important;
+            background-color: rgba(0, 0, 0, 0.30) !important;
+            border: 1px solid rgba(255, 255, 255, 0.4) !important;
+        }}
+        div[data-testid="stTextInput"] input::placeholder,
+        div[data-testid="stTextArea"] textarea::placeholder {{
+            color: rgba(255, 255, 255, 0.80) !important;
+        }}
+
+        /* --- FOTOĞRAF / DOSYA YÜKLEME ALANI VE BUTONU BEYAZ --- */
+        div[data-testid="stFileUploader"],
+        div[data-testid="stFileUploader"] label,
+        div[data-testid="stFileUploader"] span,
+        div[data-testid="stFileUploader"] small,
+        div[data-testid="stFileUploader"] div,
+        section[data-testid="stFileUploaderDropzone"],
+        section[data-testid="stFileUploaderDropzone"] * {{
+            color: #ffffff !important;
+        }}
+        section[data-testid="stFileUploaderDropzone"] {{
+            background-color: rgba(0, 0, 0, 0.28) !important;
+            border: 1.5px dashed rgba(255, 255, 255, 0.65) !important;
+            border-radius: 14px;
+        }}
+        section[data-testid="stFileUploaderDropzone"] button {{
+            background: linear-gradient(90deg, #ff5e62 0%, #8e54e9 100%) !important;
+            color: #ffffff !important;
+            border: none !important;
+            font-weight: 700 !important;
+        }}
+
+        /* Genel Butonlar */
         div.stButton > button, div[data-testid="stFormSubmitButton"] > button {{
             background: linear-gradient(90deg, #ff5e62 0%, #ff9966 33%, #8e54e9 66%, #4776e6 100%);
-            color: #ffffff;
+            color: #ffffff !important;
             font-weight: 700;
             border: none;
             border-radius: 12px;
@@ -218,7 +268,7 @@ st.markdown(
         div.stButton > button:hover, div[data-testid="stFormSubmitButton"] > button:hover {{
             transform: translateY(-1px);
             box-shadow: 0 8px 20px rgba(255, 94, 98, 0.35);
-            color: #ffffff;
+            color: #ffffff !important;
         }}
         div[data-testid="stImage"] img {{
             border-radius: 14px;
@@ -349,19 +399,16 @@ def mesajlar():
     v = yukle()
     m = v["mesaj"]
 
-    # Görüldü güncellemesi
     if m and v["goruldu"].get(kim) != len(m):
         v["goruldu"][kim] = len(m)
         kaydet(v)
 
-    # Toast bildirimi
     son = st.session_state.setdefault("son", len(m))
     for x in m[son:]:
         if x["kim"] != kim:
             st.toast(f"💌 {x['kim']}: {x.get('metin') or '📷 Fotoğraf gönderdi'}")
     st.session_state.son = len(m)
 
-    # Sabitlenmiş not
     if v.get("sabitle"):
         sb = v["sabitle"]
         c_pin1, c_pin2 = st.columns([6, 1])
@@ -371,7 +418,6 @@ def mesajlar():
             kaydet(v)
             st.rerun(scope="fragment")
 
-    # Son 40 mesajı göster
     baslangic_idx = max(0, len(m) - 40)
     for idx in range(baslangic_idx, len(m)):
         x = m[idx]
@@ -385,12 +431,10 @@ def mesajlar():
                 if os.path.exists(fyol):
                     st.image(fyol, width=260)
 
-            # Mevcut tepkiler
             tepkiler = x.get("tepkiler", {})
             if tepkiler:
                 st.caption("Tepkiler: " + "  ".join(f"{k}: {emo}" for k, emo in tepkiler.items()))
 
-            # Tepki, Sabitle ve Sil butonları
             aksiyonlar = st.columns([1, 1, 1, 1, 1, 1, 1])
             for e_i, emo in enumerate(["❤️", "😂", "🥰", "🥺", "🔥"]):
                 if aksiyonlar[e_i].button(emo, key=f"t_{idx}_{emo}"):
@@ -423,7 +467,6 @@ def mesajlar():
                     kaydet(v)
                     st.rerun(scope="fragment")
 
-    # Görüldü bilgisi
     if m and m[-1]["kim"] == kim:
         diger_gor = v["goruldu"].get(diger, 0)
         if diger_gor >= len(m):
@@ -431,7 +474,6 @@ def mesajlar():
         else:
             st.caption(f"✓ {diger} henüz görmedi")
 
-    # Yeni mesaj + sohbet içi fotoğraf gönderme formu
     with st.form("msj", clear_on_submit=True):
         t = st.text_input("Mesaj yaz", label_visibility="collapsed", placeholder="Mesaj yaz...")
         sohbet_foto = st.file_uploader("📷 Sohbete fotoğraf ekle (isteğe bağlı)", type=["jpg", "jpeg", "png", "webp"])
@@ -487,7 +529,6 @@ with sek[1]:
             bildir(diger, f"albüme yeni fotoğraf yükledi ({etiket}): {baslik.strip() or 'Başlıksız'}", kim, "Yeni Fotoğraf 📸")
             st.rerun()
 
-    # Filtreler ve Slayt Modu
     f1, f2, f3 = st.columns([1.2, 1.5, 1.3])
     sadece_fav = f1.toggle("❤️ Favoriler")
     secili_etiket = f2.selectbox("Kategori Filtresi", ["Tümü"] + ETIKETLER, label_visibility="collapsed")
@@ -523,7 +564,6 @@ with sek[1]:
                 for yrm in meta.get("yorumlar", []):
                     st.caption(f"💬 **{yrm['kim']}:** {yrm['metin']}")
 
-                # Yorum ekleme alanı
                 with st.expander("💬 Not / Yorum yaz"):
                     yeni_yorum = st.text_input("Yorumun", key=f"yrm_in_{dosya_adi}", label_visibility="collapsed", placeholder="Bu fotoğrafa not düş...")
                     if st.button("Ekle", key=f"yrm_btn_{dosya_adi}") and yeni_yorum.strip():
@@ -542,7 +582,6 @@ with sek[1]:
                         bildir(diger, "bir fotoğrafı favorilere ekledi ❤️", kim, "Favori Fotoğraf ❤️")
                     st.rerun()
 
-                # Silme onayı
                 onay_key = f"sil_onay_{dosya_adi}"
                 if not st.session_state.get(onay_key):
                     if b2.button("Sil", key=f"sil_{dosya_adi}"):
@@ -577,7 +616,6 @@ with sek[2]:
             bildir(diger, f"günlüğe yeni bir anı yazdı ({mod}): {metin.strip()[:60]}...", kim, "Yeni Günlük 📖")
             st.rerun()
 
-    # Arama & Kişi Filtresi
     g_col1, g_col2 = st.columns([2, 1])
     arama = g_col1.text_input("🔍 Günlükte ara", placeholder="Kelime ara...")
     kisi_filtre = g_col2.selectbox("Yazan", ["Tümü"] + ISIMLER)
@@ -620,7 +658,6 @@ with sek[2]:
 # 4. ÖZEL SEKMESİ (Tekrarlı Günler, Çalma Listesi, Kategorili Liste, Ayarlar)
 # ============================================================
 with sek[3]:
-    # --- ÖZEL GÜNLER (YILLIK TEKRAR SEÇENEKLİ) ---
     st.subheader("⏳ Özel günler")
     with st.form("gun_form", clear_on_submit=True):
         c_g1, c_g2 = st.columns([2, 1])
@@ -637,9 +674,15 @@ with sek[3]:
     for i, g in enumerate(veri["gunler"]):
         hedef = date.fromisoformat(g["tarih"])
         if g.get("yillik"):
-            hedef = hedef.replace(year=bugun.year)
+            try:
+                hedef = hedef.replace(year=bugun.year)
+            except ValueError:
+                hedef = hedef.replace(year=bugun.year, day=28)
             if hedef < bugun:
-                hedef = hedef.replace(year=bugun.year + 1)
+                try:
+                    hedef = hedef.replace(year=bugun.year + 1)
+                except ValueError:
+                    hedef = hedef.replace(year=bugun.year + 1, day=28)
         kalan = (hedef - bugun).days
         c1, c2 = st.columns([5, 1])
         tekrar_etiket = " 🔁" if g.get("yillik") else ""
@@ -650,9 +693,7 @@ with sek[3]:
             kaydet(veri)
             st.rerun()
 
-    # --- ÇALMA LİSTESİ (ÇOKLU ŞARKI + NOT) ---
     st.subheader("🎵 Bizim şarkılarımız")
-    # Eski tekli sarki.mp3 varsa listeye aktar
     if os.path.exists(ESKI_SARKI) and not veri["sarkilar"]:
         yeni_yol = os.path.join(SARKI_KLASORU, "bizim_sarkimiz.mp3")
         os.replace(ESKI_SARKI, yeni_yol)
@@ -690,7 +731,6 @@ with sek[3]:
                 kaydet(veri)
                 st.rerun()
 
-    # --- KATEGORİLİ YAPILACAKLAR LİSTESİ ---
     st.subheader("✅ Birlikte yapacaklarımız")
     KATEGORILER = ["Genel", "Gezi / Tatil", "Yeme-İçme", "Evde Aktivite", "Film / Dizi"]
     with st.form("liste_form", clear_on_submit=True):
@@ -721,7 +761,6 @@ with sek[3]:
             kaydet(veri)
             st.rerun()
 
-    # --- YEDEKLEME & BAŞLANGIÇ ZAMANI AYARI ---
     st.divider()
     st.subheader("⚙️ Yönetim & Yedekleme")
     st.download_button(
